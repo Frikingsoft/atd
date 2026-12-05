@@ -2,10 +2,8 @@
       <q-drawer v-model="abrir_menu" show-if-above overlay bordered class="fondo_menu">
 
             <q-card class="card atd row justify-center fondo_menu opciones_items">
-               <q-icon  size="2.5rem" name="fas fa-book-open" class="icono col-6">
-               <h5 class="col-6  texto-atd">ATD</h5> 
-               </q-icon> 
-               <q-item-label header class="col-12 asamblea"> Asamblea Tecnico Docente </q-item-label>
+              <h5 class="col-6  texto-atd"><img src="/iconos/libro.png"> ATD</h5> 
+              <q-item-label header class="col-12 asamblea flex flex-center"> Asamblea Tecnico Docente </q-item-label>
            </q-card>
             <q-list>
                <q-item
@@ -20,7 +18,7 @@
    
                <q-item-section>
                    <q-item-label>{{ opcion.label }}</q-item-label>
-                   <q-item-label caption>{{ opcion.caption }}</q-item-label>
+                 
                    </q-item-section>
                </q-item>
            </q-list>
@@ -35,38 +33,38 @@ import { inject } from 'vue';
     const opciones_menu = [
   {
     label: "Inicio",
-    caption: "quasar.dev",
-    icon: "school",
+   
+    icon: "fas fa-home",
     link: "https://quasar.dev"
   },
   {
     label: "Materiales",
-    caption: "github.com/quasarframework",
-    icon: "code",
+   
+    icon: "fas fa-file-zipper",
     link: "https://github.com/quasarframework"
   },
   {
     label: "Votaciones",
-    caption: "chat.quasar.dev",
-    icon: "chat",
+   
+    icon: "fas fa-check-to-slot",
     link: "https://chat.quasar.dev"
   },
   {
     label: "Calendario",
-    caption: "forum.quasar.dev",
-    icon: "record_voice_over",
+   
+    icon: "fas fa-calendar-days",
     link: "https://forum.quasar.dev"
   },
   {
     label: "resultados",
-    caption: "@quasarframework",
-    icon: "rss_feed",
+   
+    icon: "fas fa-chart-column",
     link: "https://twitter.quasar.dev"
   },
   {
     label: "Administracion",
-    caption: "@QuasarFramework",
-    icon: "public",
+  
+    icon: "fas fa-solid fa-gear",
     link: "https://facebook.quasar.dev"
   },
 
