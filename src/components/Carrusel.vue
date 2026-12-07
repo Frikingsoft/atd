@@ -86,6 +86,7 @@ const imagenes = ref([
   border-radius: 12px; 
   overflow: hidden;
   background-color: #ECF1FE;
+
 }
 
 /* Estilos de la sección de texto */

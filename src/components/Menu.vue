@@ -41,7 +41,7 @@ import { inject } from 'vue';
     label: "Inicio",
    
     icon: "fas fa-home",
-    link: "https://quasar.dev"
+    link: "/"
   },
   {
     label: "Materiales",
@@ -79,6 +79,8 @@ import { inject } from 'vue';
 <style>
   .fondo_menu{
     background-color: #101D3D !important;
+     box-shadow: 1px 1px 1px rgb(73, 73, 73),2px 2px 2px rgb(255, 255, 255),
+  3px 3px 3px rgb(42, 41, 41),4px 4px 2px rgb(255, 255, 255),5px 5px 2px rgb(15, 15, 15);
   }
   .menu_atd{
     background-color: transparent;

@@ -1,95 +1,85 @@
 <template>
-  <q-layout view="lHh Lpr lFf">
-    <q-header class="fondo_titulo">
-  
-      <q-toolbar> 
-        
-        <q-btn
-          flat
-          dense
-          round
-          icon="menu"
-          aria-label="Menu"
-          @click="abrir_menu = true"
-          class="boton_menu q-mr-sm"
-          v-if="!abrir_menu"
-        />
-        
+  <q-page class="q-pa-md">
+    
+    <!-- Contenedor principal -->
+    <div class="row justify-center">
       
-        <q-toolbar-title class="texto_atd flex items-center">
-          | <span class="q-ml-md q-mr-md">ATD</span> | 
-          <span class="q-ml-md"> Asamblea Técnico Docente</span>
-          
-          <q-btn flat no-caps class="boton_usuario">
-            <q-icon name="account_circle" size="32px" class="q-mr-sm icono-usuario" />
-            <span class="text-weight-medium texto-azul q-mr-xs">Usuario</span>
-            <q-icon name="expand_more" size="18px" class="texto-azul" />
+      <!-- 1. Carrusel -->
+      <div class="col-11">
+        <Carrusel/>
+      </div>
 
-       
-            <q-menu fit class="menu-desplegable">
-              <q-list style="min-width: 150px">
-                <!-- Opción Iniciar Sesión -->
-                <q-item clickable v-close-popup @click="iniciarSesion">
-                  <q-item-section>Iniciar sesión</q-item-section>
-                </q-item>
-                
-           
-                <q-item clickable v-close-popup @click="irARegistro">
-                  <q-item-section>Registro</q-item-section>
-                </q-item>
-              </q-list>
-            </q-menu>
-         
+      <!-- 2. Tarjetas de Opciones -->
+      <div class="col-11 q-mt-md">
+        <Opciones />
+      </div>
 
-          </q-btn>
-       
-        </q-toolbar-title>
+      <!-- 3. Sección de Novedades, Actividades y Tarjeta Promocional (5 - 5 - 2) -->
+      <!-- Usamos q-mt-lg para dar un poco más de aire respecto a las opciones -->
+      <div class="col-11 q-mt-lg row q-col-gutter-md">
+        
+        <!-- Novedades: 5 columnas -->
+        <div class="col-12 col-md-5">
+          <Novedades />
+        </div>
 
-        <Menu/>           
-      </q-toolbar>
-    </q-header>
+        <!-- Actividades: 5 columnas -->
+        <div class="col-12 col-md-5">
+          <Actividades />
+        </div>
 
-    <q-page-container>
-      <router-view />
-    </q-page-container>
-  </q-layout>
+        <!-- Tarjeta Promocional: 2 columnas -->
+        <div class="col-12 col-md-2">
+          <div class="promo-card full-height flex column flex-center q-pa-md">
+            <q-icon name="diversity_3" size="64px" class="q-mb-md icono-promo" />
+            
+            <div class="text-center text-weight-bold texto-promo">
+              Construyamos juntos una educación mejor
+            </div>
+            
+            <div class="linea-curva q-mt-md"></div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+  </q-page>
 </template>
 
 <script setup>
-  import { ref,provide } from 'vue'
-import Menu from '../components/Menu.vue';
-  const abrir_menu=ref(true)
-  provide("abrir_menu",abrir_menu)
-
+  import Carrusel from '@/components/Carrusel.vue';
+  import Opciones from '@/components/Opciones.vue';
+  import Novedades from '@/components/Novedades.vue';
+  import Actividades from '@/components/Actividades.vue';
 </script>
-<style >
-  
- .boton_menu{
- 
-  color: #101D3D;
- }
-  .atd{
-    height: 130px;
-  }
-  .fondo_titulo{
-    background-color: transparent !important;
-     box-shadow: none !important; 
-    border-bottom: none !important;
-  }
-  .texto-atd{
-    font-size: 2rem;
-  }
-  .texto_atd{
-    height: 10vh;
-    max-height: 80px;
-    color: #101D3D;
-    font-size: 2rem;
-    
-  }
-  .boton_usuario{
-    position: absolute;
-    right: 0;
-    margin-right: 40px;
 
-  }
+<style scoped>
+/* Estilos para la tarjeta de la derecha (Promocional) */
+.promo-card {
+  background-color: #E3F2FD; /* Azul muy clarito */
+  border-radius: 16px;
+  height: 100%;
+  min-height: 250px; /* Para que no se vea muy chica si el texto es corto */
+}
+
+.icono-promo {
+  color: #101D3D;
+}
+
+.texto-promo {
+  color: #101D3D;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+/* Efecto de línea curva dibujada a mano (CSS puro) */
+.linea-curva {
+  width: 80px;
+  height: 20px;
+  border-bottom: 3px solid #1976d2;
+  border-radius: 50%;
+  transform: rotate(-5deg);
+}
 </style>
