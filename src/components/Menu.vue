@@ -1,11 +1,18 @@
 <template>
-      <q-drawer v-model="abrir_menu" show-if-above overlay bordered class="fondo_menu">
+      <q-drawer v-model="abrir_menu" show-if-above bordered class="fondo_menu">
 
-            <q-card class="card atd row justify-center fondo_menu opciones_items">
-              <h5 class="col-6  texto-atd"><img src="/iconos/libro.png"> ATD</h5> 
-              <q-item-label header class="col-12 asamblea flex flex-center"> Asamblea Tecnico Docente </q-item-label>
+            <q-card class="card row justify-center menu_atd opciones_items">
+                <h4 class="col-12 flex flex-center q-mb-none q-mt-md">
+                <img src="/icons/libro.png" class="q-mr-sm"> ATD
+              </h4> 
+                       
+              <q-item-label header class="col-12 asamblea flex flex-center q-pa-none q-mt-sm q-mb-md"> 
+                Asamblea Tecnico Docente 
+              </q-item-label>
            </q-card>
-            <q-list>
+           
+            <q-list class="lista">
+              <q-btn round color="transparent" icon="fas fa-caret-left" size="12px" class="boton_cerrar" @click="abrir_menu=false"/>
                <q-item
                v-for="opcion in opciones_menu"
                    :key="opcion.label"
@@ -18,7 +25,6 @@
    
                <q-item-section>
                    <q-item-label>{{ opcion.label }}</q-item-label>
-                 
                    </q-item-section>
                </q-item>
            </q-list>
@@ -74,10 +80,27 @@ import { inject } from 'vue';
   .fondo_menu{
     background-color: #101D3D !important;
   }
+  .menu_atd{
+    background-color: transparent;
+   
+  }
   .opciones_items{
     color: white;
   }
+
   .asamblea{
     font-size: 1rem;
+   
+  }
+   .boton_cerrar {
+    position: absolute;    
+    top: 50%;              
+    transform: translateY(-50%);
+    right: 0px;           
+    z-index: 10;             
+  }
+ 
+  .lista{
+     border-top:2px solid  white;
   }
 </style>
