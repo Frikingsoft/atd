@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Votacion from '../models/Votacion.js';
 import Voto from '../models/Voto.js';
 import Material from '../models/Material.js';
+import ParticipacionVoto from '../models/ParticipacionVoto.js';
 
 // Función auxiliar: comprobar permisos de gestión.
 const puedeGestionar = (votacion, usuario) => {
@@ -171,7 +172,7 @@ export const obtenerVotacion = async (req, res) => {
         mensaje: 'Votación no encontrada'
       });
     }
-    
+
     return res.status(200).json({ votacion });
 
   } catch (error) {
@@ -261,7 +262,7 @@ export const editarVotacion = async (req, res) => {
     }
 
     if (req.body.tipoVotacion !== undefined &&
-        !['simple', 'multiple', 'ponderada'].includes(req.body.tipoVotacion)) {
+      !['simple', 'multiple', 'ponderada'].includes(req.body.tipoVotacion)) {
       return res.status(400).json({
         mensaje: 'Tipo de votación inválido'
       });
@@ -406,10 +407,18 @@ export const finalizarVotacion = async (req, res) => {
 
 
 // 7. REGISTRAR UN VOTO
+
+// REGISTRAR VOTO
 export const registrarVoto = async (req, res) => {
   try {
     const { id } = req.params;
     const { opcionIds } = req.body;
+
+    if (req.user.rol !== 'docente') {
+      return res.status(403).json({
+        mensaje: 'Solo los docentes registrados pueden emitir votos'
+      });
+    }
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
@@ -419,21 +428,27 @@ export const registrarVoto = async (req, res) => {
 
     if (!Array.isArray(opcionIds) || opcionIds.length === 0) {
       return res.status(400).json({
-        mensaje: 'Debes seleccionar al menos una opción'
+        mensaje: 'Debés seleccionar al menos una opción'
       });
     }
 
-    if (opcionIds.some(opcionId =>
-      !mongoose.Types.ObjectId.isValid(opcionId)
-    )) {
+    // Validar que las opciones sean ObjectId
+    const opcionesValidas = opcionIds.every(opcionId =>
+      mongoose.Types.ObjectId.isValid(opcionId)
+    );
+
+    if (!opcionesValidas) {
       return res.status(400).json({
-        mensaje: 'Uno o más identificadores de opción son inválidos'
+        mensaje: 'Una o más opciones tienen un ID inválido'
       });
     }
 
-    if (new Set(opcionIds.map(String)).size !== opcionIds.length) {
+    // Evitar opciones repetidas en la misma solicitud
+    const opcionesUnicas = [...new Set(opcionIds.map(String))];
+
+    if (opcionesUnicas.length !== opcionIds.length) {
       return res.status(400).json({
-        mensaje: 'No puedes seleccionar la misma opción más de una vez'
+        mensaje: 'No podés seleccionar una misma opción más de una vez'
       });
     }
 
@@ -445,83 +460,136 @@ export const registrarVoto = async (req, res) => {
       });
     }
 
+    if (votacion.estado !== 'activa') {
+      return res.status(400).json({
+        mensaje: 'La votación no está activa'
+      });
+    }
+
     const ahora = new Date();
 
-    if (
-      votacion.estado !== 'activa' ||
-      ahora < votacion.fechaInicio ||
-      ahora >= votacion.fechaFin
-    ) {
+    if (ahora < votacion.fechaInicio || ahora > votacion.fechaFin) {
       return res.status(400).json({
-        mensaje: 'La votación no está disponible para recibir votos'
+        mensaje: 'La votación está fuera del período permitido'
       });
     }
 
+    // Las votaciones simples y ponderadas admiten una opción.
     if (
-      votacion.tipoVotacion === 'simple' &&
-      opcionIds.length !== 1
+      votacion.tipoVotacion !== 'multiple' &&
+      opcionesUnicas.length !== 1
     ) {
       return res.status(400).json({
         mensaje: 'Esta votación permite seleccionar una sola opción'
       });
     }
 
-    if (
-      votacion.tipoVotacion === 'ponderada' &&
-      opcionIds.length !== 1
-    ) {
-      return res.status(400).json({
-        mensaje: 'Esta votación permite seleccionar una sola opción'
-      });
-    }
-
-    const opcionesValidas = opcionIds.every(opcionId =>
-      votacion.opciones.some(
-        opcion => opcion._id.toString() === opcionId
-      )
+    // Comprobar que todas las opciones pertenezcan a la votación.
+    const idsDisponibles = votacion.opciones.map(opcion =>
+      opcion._id.toString()
     );
 
-    if (!opcionesValidas) {
+    const opcionesPertenecen = opcionesUnicas.every(opcionId =>
+      idsDisponibles.includes(opcionId)
+    );
+
+    if (!opcionesPertenecen) {
       return res.status(400).json({
         mensaje: 'Una o más opciones no pertenecen a esta votación'
       });
     }
 
+    // Evitar que un usuario emita una segunda papeleta.
+    const votoExistente = await Voto.findOne({
+      votacionIdFK: id,
+      usuarioIdFK: req.user.id
+    });
+
+    if (votoExistente) {
+      return res.status(409).json({
+        mensaje: 'Ya registraste tu voto en esta votación'
+      });
+    }
+
+    // Crear un documento por cada opción seleccionada.
+    const votos = opcionesUnicas.map(opcionId => ({
+      votacionIdFK: id,
+      usuarioIdFK: req.user.id,
+      opcionId,
+      fechaVoto: ahora,
+      ipOrigen: req.ip || null
+    }));
+
+    const session = await mongoose.startSession();
+
     try {
-      const nuevoVoto = await Voto.create({
-        votacionId: id,
-        usuarioId: req.user.id,
-        opcionIds,
-        peso: 1,
-        ipOrigen: req.ip
+      await session.withTransaction(async () => {
+        // Este registro único impide una segunda participación.
+        await ParticipacionVoto.create([{
+          votacionIdFK: id,
+          usuarioIdFK: req.user.id,
+          fechaVoto: new Date()
+        }], { session });
+
+        // Se guarda un documento individual por cada opción elegida.
+        const votos = opcionIds.map(opcionId => ({
+          votacionIdFK: id,
+          usuarioIdFK: req.user.id,
+          opcionId,
+          fechaVoto: new Date(),
+          ipOrigen: req.ip || null
+        }));
+
+        await Voto.insertMany(votos, { session });
       });
 
       return res.status(201).json({
         mensaje: 'Voto registrado correctamente',
-        voto: nuevoVoto
+        cantidadOpcionesSeleccionadas: opcionIds.length
       });
 
     } catch (error) {
       if (error.code === 11000) {
         return res.status(409).json({
-          mensaje: 'Ya has votado en esta votación'
+          mensaje: 'Ya registraste tu voto en esta votación'
         });
       }
 
-      throw error;
+      console.error('Error al registrar voto:', error);
+
+      return res.status(500).json({
+        mensaje: 'Error al registrar el voto'
+      });
+
+    } finally {
+      await session.endSession();
     }
 
+    return res.status(201).json({
+      mensaje: 'Voto registrado correctamente',
+      totalOpcionesSeleccionadas: votosRegistrados.length,
+      votos: votosRegistrados
+    });
+
   } catch (error) {
-    console.error('Error al registrar voto:', error);
+    if (error.code === 11000) {
+      return res.status(409).json({
+        mensaje: 'Ya existe un voto registrado para esta opción'
+      });
+    }
 
     return res.status(500).json({
-      mensaje: 'Error al registrar el voto'
+      mensaje: 'Error al registrar el voto',
+      error: error.message
     });
   }
 };
 
 
+
 // 8. CONSULTAR RESULTADOS
+
+// OBTENER RESULTADOS
 export const obtenerResultados = async (req, res) => {
   try {
     const { id } = req.params;
@@ -540,40 +608,40 @@ export const obtenerResultados = async (req, res) => {
       });
     }
 
-    const votos = await Voto.find({ votacionId: id });
+    const votos = await Voto.find({
+      votacionIdFK: id
+    });
 
     const resultados = votacion.opciones.map(opcion => {
-      const votosOpcion = votos.filter(voto =>
-        voto.opcionIds.some(
-          opcionId => opcionId.toString() === opcion._id.toString()
-        )
-      );
-
-      const totalPonderado = votosOpcion.reduce(
-        (total, voto) => total + voto.peso,
-        0
-      );
+      const cantidadVotos = votos.filter(voto =>
+        voto.opcionId === opcion._id.toString()
+      ).length;
 
       return {
         opcionId: opcion._id,
         texto: opcion.texto,
-        cantidadVotos: votosOpcion.length,
-        totalPonderado
+        cantidadVotos
       };
     });
 
+    // Un participante puede tener varios registros en votaciones múltiples.
+    const participantesUnicos = new Set(
+      votos.map(voto => voto.usuarioIdFK.toString())
+    );
+
     return res.status(200).json({
       votacion: votacion.titulo,
-      estado: votacion.estado,
-      totalParticipantes: votos.length,
+      tipoVotacion: votacion.tipoVotacion,
+      totalParticipantes: participantesUnicos.size,
+      totalVotosEmitidos: votos.length,
       resultados
     });
 
   } catch (error) {
-    console.error('Error al obtener resultados:', error);
-
     return res.status(500).json({
-      mensaje: 'Error al obtener los resultados'
+      mensaje: 'Error al obtener los resultados',
+      error: error.message
     });
   }
 };
+

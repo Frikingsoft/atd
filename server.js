@@ -10,6 +10,8 @@ import connectDB from './config/database.js';
 import authRoutes from './routes/authRoutes.js';
 import votacionRoutes from './routes/votacionRoutes.js';
 import eventoRoutes from './routes/eventoRoutes.js';
+import novedadRoutes from './routes/novedadRoutes.js';
+import votoRoutes from './routes/votoRoutes.js';
 
 dotenv.config();
 
@@ -34,6 +36,8 @@ app.use('/api/materiales', materialRoutes);
 app.use('/api/debates', debateRoutes);
 app.use('/api/votaciones', votacionRoutes);
 app.use('/api/eventos', eventoRoutes);
+app.use('/api/novedades', novedadRoutes);
+app.use('/api/votos', votoRoutes);
 
 // Iniciar servidor
 const startServer = async () => {

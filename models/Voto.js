@@ -2,50 +2,52 @@
 import mongoose from 'mongoose';
 
 const votoSchema = new mongoose.Schema({
-  votacionId: {
+
+  votacionIdFK: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Votacion',
-    required: true
+    required: true,
+    immutable: true
   },
 
-  usuarioId: {
+  usuarioIdFK: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Usuario',
-    required: true
+    required: true,
+    immutable: true
   },
 
-  // Un voto puede contener una o varias opciones.
-  opcionIds: [{
-    type: mongoose.Schema.Types.ObjectId,
-    required: true
-  }],
-
-  // Peso asignado por el sistema, no por el usuario.
-  peso: {
-    type: Number,
-    default: 1,
-    min: 0
+  opcionId: {
+    type: String,
+    required: true,
+    trim: true,
+    immutable: true
   },
 
   fechaVoto: {
     type: Date,
-    default: Date.now
+    default: Date.now,
+    immutable: true
   },
 
   ipOrigen: {
     type: String,
-    default: null
+    default: null,
+    immutable: true
   }
 
 }, {
-  timestamps: true
+  timestamps: false
 });
 
-// Un único registro de voto por usuario y votación.
-// Las votaciones múltiples guardan varias opciones
-// dentro del mismo registro.
+// Evita registrar dos veces la misma opción
+// para un mismo usuario en una votación.
 votoSchema.index(
-  { votacionId: 1, usuarioId: 1 },
+  {
+    votacionIdFK: 1,
+    usuarioIdFK: 1,
+    opcionId: 1
+  },
   { unique: true }
 );
 
