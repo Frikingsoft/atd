@@ -4,11 +4,18 @@ import Usuario from '../models/Usuario.js';
 
 export const protegerRuta = async (req, res, next) => {
     try {
+
         const authorization = req.headers.authorization;
 
-        if (!authorization || !authorization.startsWith('Bearer ')) {
+        if (!authorization) {
             return res.status(401).json({
-                mensaje: 'No autorizado. Token no proporcionado'
+                mensaje: 'No se recibió el encabezado Authorization'
+            });
+        }
+
+        if (!authorization.startsWith('Bearer ')) {
+            return res.status(401).json({
+                mensaje: 'El formato del token debe ser Bearer TOKEN'
             });
         }
 
@@ -23,13 +30,13 @@ export const protegerRuta = async (req, res, next) => {
 
         if (!usuario) {
             return res.status(401).json({
-                mensaje: 'El usuario ya no existe'
+                mensaje: 'Usuario no encontrado'
             });
         }
 
         if (usuario.estado !== 'activo') {
             return res.status(403).json({
-                mensaje: 'La cuenta no está activa'
+                mensaje: 'Usuario no activo'
             });
         }
 
@@ -44,13 +51,16 @@ export const protegerRuta = async (req, res, next) => {
         next();
 
     } catch (error) {
+        console.error('ERROR JWT:', error.message);
+
         return res.status(401).json({
-            mensaje: 'Token inválido o expirado'
+            mensaje: 'Error de autenticación',
+            error: error.message
         });
     }
 };
 
-// CONTROL DE ROLES
+
 export const autorizarRoles = (...rolesPermitidos) => {
     return (req, res, next) => {
         if (!req.user || !rolesPermitidos.includes(req.user.rol)) {

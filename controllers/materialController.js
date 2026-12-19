@@ -301,8 +301,11 @@ export const cambiarEstadoMaterial = async (req, res) => {
                 mensaje: 'Material no encontrado'
             });
         }
+        console.log(activo)
 
         res.status(200).json({
+
+
             mensaje: activo
                 ? 'Material activado correctamente'
                 : 'Material desactivado correctamente',
