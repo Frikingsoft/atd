@@ -1,0 +1,358 @@
+
+import Material from '../models/Material.js';
+import fs from 'fs/promises';
+import path from 'path';
+import mongoose from 'mongoose';
+
+const obtenerTipoArchivo = (mimetype) => {
+    const tipos = {
+        'application/pdf': 'PDF',
+        'application/msword': 'Word',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word',
+        'application/vnd.ms-excel': 'Excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'Excel',
+        'image/jpeg': 'Imagen',
+        'image/png': 'Imagen',
+        'image/webp': 'Imagen'
+    };
+
+    return tipos[mimetype];
+};
+
+// CREAR MATERIAL
+export const crearMaterial = async (req, res) => {
+    try {
+        const { titulo, descripcion, categoria } = req.body;
+
+        if (!titulo || !categoria || !req.file) {
+            return res.status(400).json({
+                mensaje: 'Título, categoría y archivo son obligatorios'
+            });
+        }
+
+        const material = await Material.create({
+            titulo,
+            descripcion,
+            categoria,
+            archivoUrl: `/api/materiales/ARCHIVO`,
+            ubicacionArchivo: req.file.filename,
+            tipoArchivo: obtenerTipoArchivo(req.file.mimetype),
+            subidoPor: req.user.id
+        });
+
+        // URL de descarga asociada al material
+        material.archivoUrl = `/api/materiales/${material._id}/descargar`;
+
+        await material.save();
+
+        res.status(201).json({
+            mensaje: 'Material creado correctamente',
+            material
+        });
+
+    } catch (error) {
+        if (req.file) {
+            await fs.unlink(req.file.path).catch(() => {});
+        }
+
+        console.error(error);
+
+        res.status(500).json({
+            mensaje: 'Error al crear material'
+        });
+    }
+};
+
+
+// LISTAR MATERIALES
+export const listarMateriales = async (req, res) => {
+    try {
+        const {
+            busqueda,
+            categoria,
+            tipoArchivo,
+            pagina = 1,
+            limite = 10
+        } = req.query;
+
+        const filtro = { activo: true };
+
+        if (categoria) filtro.categoria = categoria;
+        if (tipoArchivo) filtro.tipoArchivo = tipoArchivo;
+
+        if (busqueda) {
+            const regex = new RegExp(
+                busqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+                'i'
+            );
+
+            filtro.$or = [
+                { titulo: regex },
+                { descripcion: regex }
+            ];
+        }
+
+        const page = Math.max(1, Number(pagina));
+        const limit = Math.min(100, Math.max(1, Number(limite)));
+
+        const [materiales, total] = await Promise.all([
+            Material.find(filtro)
+                .populate('subidoPor', 'nombre apellido')
+                .sort({ fechaSubida: -1 })
+                .skip((page - 1) * limit)
+                .limit(limit),
+
+            Material.countDocuments(filtro)
+        ]);
+
+        res.status(200).json({
+            total,
+            pagina: page,
+            limite: limit,
+            totalPaginas: Math.ceil(total / limit),
+            materiales
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            mensaje: 'Error al listar materiales'
+        });
+    }
+};
+
+
+// OBTENER MATERIAL POR ID
+export const obtenerMaterial = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                mensaje: 'ID inválido'
+            });
+        }
+
+        const material = await Material.findOne({
+            _id: id,
+            activo: true
+        }).populate('subidoPor', 'nombre apellido');
+
+        if (!material) {
+            return res.status(404).json({
+                mensaje: 'Material no encontrado'
+            });
+        }
+
+        res.status(200).json(material);
+
+    } catch (error) {
+        res.status(500).json({
+            mensaje: 'Error al obtener material'
+        });
+    }
+};
+
+
+// DESCARGAR ARCHIVO
+export const descargarMaterial = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                mensaje: 'ID inválido'
+            });
+        }
+
+        const material = await Material.findOne({
+            _id: id,
+            activo: true
+        });
+
+        if (!material) {
+            return res.status(404).json({
+                mensaje: 'Material no encontrado'
+            });
+        }
+
+        const ruta = path.resolve(
+            process.cwd(),
+            'uploads',
+            'materiales',
+            path.basename(material.ubicacionArchivo)
+        );
+
+        return res.download(ruta, (error) => {
+            if (error && !res.headersSent) {
+                res.status(404).json({
+                    mensaje: 'El archivo no está disponible'
+                });
+            }
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            mensaje: 'Error al descargar material'
+        });
+    }
+};
+
+
+export const editarMaterial = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                mensaje: 'ID inválido'
+            });
+        }
+
+        const material = await Material.findById(id);
+
+        if (!material) {
+            return res.status(404).json({
+                mensaje: 'Material no encontrado'
+            });
+        }
+
+        const camposPermitidos = [
+            'titulo',
+            'descripcion',
+            'categoria'
+        ];
+
+        for (const campo of camposPermitidos) {
+            if (req.body[campo] !== undefined) {
+                material[campo] = req.body[campo];
+            }
+        }
+
+        let archivoAnterior;
+
+        if (req.file) {
+            archivoAnterior = material.ubicacionArchivo;
+
+            material.ubicacionArchivo = req.file.filename;
+            material.tipoArchivo = obtenerTipoArchivo(req.file.mimetype);
+            material.archivoUrl = `/api/materiales/${material._id}/descargar`;
+        }
+
+        await material.save();
+
+        if (archivoAnterior) {
+            await fs.unlink(
+                path.join(
+                    process.cwd(),
+                    'uploads',
+                    'materiales',
+                    path.basename(archivoAnterior)
+                )
+            ).catch(() => {});
+        }
+
+        res.status(200).json({
+            mensaje: 'Material actualizado correctamente',
+            material
+        });
+
+    } catch (error) {
+        if (req.file) {
+            await fs.unlink(req.file.path).catch(() => {});
+        }
+
+        console.error(error);
+
+        res.status(500).json({
+            mensaje: 'Error al editar material'
+        });
+    }
+};
+
+
+export const cambiarEstadoMaterial = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { activo } = req.body;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                mensaje: 'ID inválido'
+            });
+        }
+
+        if (typeof activo !== 'boolean') {
+            return res.status(400).json({
+                mensaje: 'El campo activo debe ser true o false'
+            });
+        }
+
+        const material = await Material.findByIdAndUpdate(
+            id,
+            { activo },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!material) {
+            return res.status(404).json({
+                mensaje: 'Material no encontrado'
+            });
+        }
+
+        res.status(200).json({
+            mensaje: activo
+                ? 'Material activado correctamente'
+                : 'Material desactivado correctamente',
+            material
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            mensaje: 'Error al cambiar estado'
+        });
+    }
+};
+
+
+export const eliminarMaterial = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                mensaje: 'ID inválido'
+            });
+        }
+
+        const material = await Material.findById(id);
+
+        if (!material) {
+            return res.status(404).json({
+                mensaje: 'Material no encontrado'
+            });
+        }
+
+        await fs.unlink(
+            path.join(
+                process.cwd(),
+                'uploads',
+                'materiales',
+                path.basename(material.ubicacionArchivo)
+            )
+        ).catch(() => {});
+
+        await Material.findByIdAndDelete(id);
+
+        res.status(200).json({
+            mensaje: 'Material eliminado correctamente'
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            mensaje: 'Error al eliminar material'
+        });
+    }
+};

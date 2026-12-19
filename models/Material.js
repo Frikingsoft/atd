@@ -5,38 +5,56 @@ const materialSchema = new mongoose.Schema({
     titulo: {
         type: String,
         required: true,
-        trim: true
+        trim: true,
+        maxlength: 150
     },
+
     descripcion: {
-        type: String
+        type: String,
+        trim: true,
+        maxlength: 2000
     },
+
     archivoUrl: {
         type: String,
         required: true
     },
+
     tipoArchivo: {
         type: String,
-        enum: ['PDF', 'Word', 'Excel', 'Imagen', 'Otro']
+        required: true,
+        enum: ['PDF', 'Word', 'Excel', 'Imagen']
     },
+
     ubicacionArchivo: {
-        type: String
+        type: String,
+        required: true
     },
+
     categoria: {
-        type: String
+        type: String,
+        required: true,
+        trim: true
     },
+
     subidoPor: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Usuario',
         required: true
     },
+
     activo: {
         type: Boolean,
         default: true
     },
+
     fechaSubida: {
         type: Date,
         default: Date.now
     }
+
+}, {
+    timestamps: true
 });
 
 const Material = mongoose.model('Material', materialSchema);

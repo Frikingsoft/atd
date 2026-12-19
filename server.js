@@ -2,6 +2,8 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import usuarioRoutes from './routes/usuarioRoutes.js';
+import materialRoutes from './routes/materialRoutes.js';
 
 import connectDB from './config/database.js';
 import authRoutes from './routes/authRoutes.js';
@@ -24,6 +26,8 @@ app.get('/', (req, res) => {
 
 // Rutas
 app.use('/api/auth', authRoutes);
+app.use('/api/usuarios', usuarioRoutes);
+app.use('/api/materiales', materialRoutes);
 
 // Iniciar servidor
 const startServer = async () => {
