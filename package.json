@@ -9,11 +9,19 @@
   "scripts": {
     "dev": "quasar dev",
     "build": "quasar build",
-    "postinstall": "quasar prepare --silent"
+    "postinstall": "quasar prepare --silent",
+    "start-back": "node server.js",
+    "dev-back": "nodemon server.js"
   },
   "dependencies": {
-    "pinia": "^4.0.2",
     "@quasar/extras": "^2.1.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.6",
+    "pinia": "^4.0.2",
     "quasar": "^2.36.0",
     "vue": "^3.5.22",
     "vue-router": "^5.0.6"
@@ -21,6 +29,7 @@
   "devDependencies": {
     "@quasar/app-vite": "^3.10.4",
     "autoprefixer": "^10.4.27",
+    "nodemon": "^3.1.14",
     "postcss": "^8.5.8"
   },
   "keywords": [
