@@ -5,7 +5,8 @@ import api from '../services/api';
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem('token') || null,
-    usuario: JSON.parse(localStorage.getItem('usuario') || 'null')
+    usuario: JSON.parse(localStorage.getItem('usuario') || 'null'),
+    sesionVerificada: false
   }),
 
   getters: {
@@ -27,6 +28,7 @@ export const useAuthStore = defineStore('auth', {
 
       this.token = respuesta.data.token;
       this.usuario = respuesta.data.usuario;
+      this.sesionVerificada = true;
 
       localStorage.setItem('token', this.token);
       localStorage.setItem('usuario', JSON.stringify(this.usuario));
@@ -38,14 +40,51 @@ export const useAuthStore = defineStore('auth', {
       const respuesta = await api.get('/auth/profile');
 
       this.usuario = respuesta.data.usuario;
-      localStorage.setItem('usuario', JSON.stringify(this.usuario));
+
+      localStorage.setItem(
+        'usuario',
+        JSON.stringify(this.usuario)
+      );
 
       return this.usuario;
+    },
+
+    async validarSesion() {
+      if (!this.token) {
+        this.usuario = null;
+        this.sesionVerificada = false;
+        return false;
+      }
+
+      // Evita consultar el backend en cada navegación
+      if (this.sesionVerificada) {
+        return true;
+      }
+
+      try {
+        await this.obtenerPerfil();
+
+        this.sesionVerificada = true;
+        return true;
+
+      } catch (error) {
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          this.logout();
+          return false;
+        }
+
+        // Si falla la conexión, no eliminamos un token
+        // que todavía podría ser válido.
+        return null;
+      }
     },
 
     logout() {
       this.token = null;
       this.usuario = null;
+      this.sesionVerificada = false;
 
       localStorage.removeItem('token');
       localStorage.removeItem('usuario');
