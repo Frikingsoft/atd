@@ -52,7 +52,7 @@ export const crearMaterial = async (req, res) => {
 
     } catch (error) {
         if (req.file) {
-            await fs.unlink(req.file.path).catch(() => {});
+            await fs.unlink(req.file.path).catch(() => { });
         }
 
         console.error(error);
@@ -65,6 +65,7 @@ export const crearMaterial = async (req, res) => {
 
 
 // LISTAR MATERIALES
+
 export const listarMateriales = async (req, res) => {
     try {
         const {
@@ -72,10 +73,18 @@ export const listarMateriales = async (req, res) => {
             categoria,
             tipoArchivo,
             pagina = 1,
-            limite = 10
+            limite = 10,
+            incluirInactivos
         } = req.query;
 
-        const filtro = { activo: true };
+        // Solo un administrador puede solicitar materiales inactivos.
+        const puedeVerInactivos =
+            req.user?.rol === 'admin' &&
+            incluirInactivos === 'true';
+
+        const filtro = puedeVerInactivos
+            ? {}
+            : { activo: true };
 
         if (categoria) filtro.categoria = categoria;
         if (tipoArchivo) filtro.tipoArchivo = tipoArchivo;
@@ -114,11 +123,14 @@ export const listarMateriales = async (req, res) => {
         });
 
     } catch (error) {
+        console.error('Error al listar materiales:', error);
+
         res.status(500).json({
             mensaje: 'Error al listar materiales'
         });
     }
 };
+
 
 
 // OBTENER MATERIAL POR ID
@@ -248,7 +260,7 @@ export const editarMaterial = async (req, res) => {
                     'materiales',
                     path.basename(archivoAnterior)
                 )
-            ).catch(() => {});
+            ).catch(() => { });
         }
 
         res.status(200).json({
@@ -258,7 +270,7 @@ export const editarMaterial = async (req, res) => {
 
     } catch (error) {
         if (req.file) {
-            await fs.unlink(req.file.path).catch(() => {});
+            await fs.unlink(req.file.path).catch(() => { });
         }
 
         console.error(error);
@@ -345,7 +357,7 @@ export const eliminarMaterial = async (req, res) => {
                 'materiales',
                 path.basename(material.ubicacionArchivo)
             )
-        ).catch(() => {});
+        ).catch(() => { });
 
         await Material.findByIdAndDelete(id);
 
