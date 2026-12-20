@@ -73,22 +73,42 @@ export const listarMateriales = async (req, res) => {
             categoria,
             tipoArchivo,
             pagina = 1,
-            limite = 10,
-            incluirInactivos
+            limite = 12,
+            incluirInactivos,
+            estado = 'todos',
+            orden = 'recientes'
         } = req.query;
 
-        // Solo un administrador puede solicitar materiales inactivos.
+        // Determinar si el usuario puede consultar materiales desactivados.
+        const esAdmin = req.user?.rol === 'admin';
+
         const puedeVerInactivos =
-            req.user?.rol === 'admin' &&
-            incluirInactivos === 'true';
+            esAdmin && incluirInactivos === 'true';
 
         const filtro = puedeVerInactivos
             ? {}
             : { activo: true };
 
-        if (categoria) filtro.categoria = categoria;
-        if (tipoArchivo) filtro.tipoArchivo = tipoArchivo;
+        // Filtro por estado: solamente disponible para administradores.
+        if (esAdmin) {
+            if (estado === 'activo') {
+                filtro.activo = true;
+            } else if (estado === 'inactivo') {
+                filtro.activo = false;
+            }
+        }
 
+        // Filtro por categoría.
+        if (categoria) {
+            filtro.categoria = categoria;
+        }
+
+        // Filtro por tipo de archivo.
+        if (tipoArchivo) {
+            filtro.tipoArchivo = tipoArchivo;
+        }
+
+        // Búsqueda por título o descripción.
         if (busqueda) {
             const regex = new RegExp(
                 busqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
@@ -101,24 +121,50 @@ export const listarMateriales = async (req, res) => {
             ];
         }
 
-        const page = Math.max(1, Number(pagina));
-        const limit = Math.min(100, Math.max(1, Number(limite)));
+        // Validar paginación.
+        const page = Math.max(1, Number(pagina) || 1);
+        const limit = Math.min(
+            100,
+            Math.max(1, Number(limite) || 12)
+        );
 
-        const [materiales, total] = await Promise.all([
+        // Ordenamientos permitidos.
+        const ordenamientos = {
+            recientes: { fechaSubida: -1, _id: -1 },
+            antiguos: { fechaSubida: 1, _id: 1 },
+            az: { titulo: 1, _id: 1 },
+            za: { titulo: -1, _id: -1 }
+        };
+
+        const sort = ordenamientos[orden] || ordenamientos.recientes;
+
+        // Consultar materiales y cantidad total.
+        // Las categorías deben incluir todos los materiales que el usuario
+        // tiene permitido consultar, independientemente de la página actual.
+        const filtroCategorias = puedeVerInactivos
+            ? {}
+            : { activo: true };
+
+        const [materiales, total, categorias] = await Promise.all([
             Material.find(filtro)
                 .populate('subidoPor', 'nombre apellido')
-                .sort({ fechaSubida: -1 })
+                .sort(sort)
                 .skip((page - 1) * limit)
                 .limit(limit),
 
-            Material.countDocuments(filtro)
+            Material.countDocuments(filtro),
+
+            Material.distinct('categoria', filtroCategorias)
         ]);
+
+        const totalPaginas = Math.ceil(total / limit);
 
         res.status(200).json({
             total,
             pagina: page,
             limite: limit,
-            totalPaginas: Math.ceil(total / limit),
+            totalPaginas,
+            categorias,
             materiales
         });
 

@@ -9,11 +9,80 @@
 
       <p class="text-body2 text-grey-7 q-mb-md">{{ subtitulo }}</p>
 
-      <q-input v-model="filtro" placeholder="Buscar material..." dense outlined clearable class="q-mb-lg search-input">
-        <template v-slot:prepend>
-          <q-icon name="search" />
-        </template>
-      </q-input>
+      <!-- Búsqueda y filtros -->
+      <div class="row q-col-gutter-sm q-mb-lg items-center">
+
+        <!-- Búsqueda -->
+        <div class="col-12 col-md-4">
+          <q-input v-model="filtro" debounce="400" placeholder="Buscar material..." dense outlined clearable>
+            <template v-slot:prepend>
+              <q-icon name="search" />
+            </template>
+          </q-input>
+        </div>
+
+        <!-- Filtro por categoría -->
+        <div class="col-12 col-sm-6 col-md-3">
+          <q-select v-model="filtroCategoria" :options="categoriasDisponibles" label="Categoría" dense outlined
+            clearable emit-value map-options>
+            <template v-slot:prepend>
+              <q-icon name="category" />
+            </template>
+          </q-select>
+        </div>
+
+        <!-- Filtro por tipo de archivo -->
+        <div class="col-12 col-sm-6 col-md-2">
+          <q-select v-model="filtroTipoArchivo" :options="tiposDisponibles" label="Tipo" dense outlined clearable
+            emit-value map-options>
+            <template v-slot:prepend>
+              <q-icon name="description" />
+            </template>
+          </q-select>
+        </div>
+
+        <!-- Filtro por estado: solamente administrador -->
+        <div v-if="esAdministrador" class="col-12 col-sm-6 col-md-2">
+          <q-select v-model="filtroEstado" :options="estadosDisponibles" label="Estado" dense outlined emit-value
+            map-options>
+            <template v-slot:prepend>
+              <q-icon name="visibility" />
+            </template>
+          </q-select>
+        </div>
+
+        <!-- Limpiar filtros -->
+        <div class="col-auto">
+          <q-btn flat round color="grey-7" icon="filter_alt_off" @click="limpiarFiltros">
+            <q-tooltip>Limpiar filtros</q-tooltip>
+          </q-btn>
+        </div>
+
+      </div>
+
+      <!-- Cantidad y ordenamiento -->
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+
+        <div class="col-auto">
+          <div class="text-caption text-grey-7">
+            {{ totalMateriales }}
+            {{ totalMateriales === 1
+              ? 'material encontrado'
+              : 'materiales encontrados' }}
+          </div>
+        </div>
+
+        <div class="col-12 col-sm-auto">
+          <q-select v-model="ordenMateriales" :options="opcionesOrdenamiento" label="Ordenar por" dense outlined
+            emit-value map-options style="min-width: 210px">
+            <template v-slot:prepend>
+              <q-icon name="sort" />
+            </template>
+          </q-select>
+        </div>
+
+      </div>
+
 
       <!-- Cargando materiales -->
       <div v-if="cargandoMateriales" class="flex flex-center q-pa-xl">
@@ -22,8 +91,9 @@
       </div>
 
       <!-- Grilla de materiales -->
-      <div v-if="materialesFiltrados.length" class="materiales-grid">
-        <q-card v-for="m in materialesFiltrados" :key="m.id" class="material-card">
+      <div v-else-if="materialesFiltrados.length > 0" class="materiales-grid">
+        <q-card v-for="m in materialesFiltrados" :key="m.id" class="material-card"
+          :class="{ 'material-card-inactivo': esAdministrador && !m.activo }">
           <div class="row no-wrap items-center q-pa-sm q-pl-md">
             <q-avatar size="40px" color="blue-1" text-color="primary" class="q-mr-md">
               <q-icon :name="m.icono" size="22px" />
@@ -33,9 +103,11 @@
               <div class="text-subtitle2 text-weight-bold text-atd ellipsis">
                 {{ m.titulo }}
               </div>
+
               <div class="text-caption text-grey-7 ellipsis">
                 {{ m.descripcion }}
               </div>
+
               <div class="row items-center q-gutter-x-xs q-mt-xs">
                 <q-badge v-for="b in badgesDe(m)" :key="b.label" :color="b.color" :text-color="b.textColor"
                   class="q-px-xs">
@@ -48,16 +120,31 @@
               <q-btn v-for="a in accionesDe(m)" :key="a.label" :flat="a.flat" :round="a.round"
                 :unelevated="!a.flat && !a.round" :dense="a.round" :color="a.color" :icon="a.icon"
                 :label="a.round ? undefined : a.label" @click="a.handler(m)">
-                <q-tooltip v-if="a.round">{{ a.label }}</q-tooltip>
+                <q-tooltip v-if="a.round">
+                  {{ a.label }}
+                </q-tooltip>
               </q-btn>
             </div>
           </div>
         </q-card>
       </div>
 
+      <!-- Mensaje cuando no hay resultados -->
       <div v-else class="text-center q-pa-xl text-grey-7">
         <q-icon name="search_off" size="64px" color="grey-4" class="q-mb-md" />
-        <div class="text-body1">No se encontraron materiales.</div>
+
+        <div class="text-body1">
+          No se encontraron materiales con los filtros seleccionados.
+        </div>
+
+        <q-btn flat color="primary" label="Limpiar filtros" icon="filter_alt_off" class="q-mt-md"
+          @click="limpiarFiltros" />
+      </div>
+
+      <!-- Paginación: fuera de la grilla y del mensaje sin resultados -->
+      <div v-if="!cargandoMateriales && totalMateriales > 0" class="row justify-center items-center q-mt-lg q-mb-xl">
+        <q-pagination v-model="paginaActual" :max="Math.max(1, totalPaginas)" :max-pages="6" boundary-numbers
+          direction-links color="primary" active-design="unelevated" :disable="totalPaginas <= 1" />
       </div>
 
       <!-- ============ PROPUESTA DE DOCUMENTO ============ -->
@@ -297,7 +384,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
 import api from '../../services/api';
@@ -323,6 +410,16 @@ const subtitulo =
 // === Datos desde el backend ===
 const materiales = ref([]);
 
+// === Paginación ===
+const paginaActual = ref(1);
+const limitePorPagina = 12;
+const totalMateriales = ref(0);
+const totalPaginas = ref(0);
+
+// Control para evitar que una respuesta anterior
+// sobrescriba los resultados de una solicitud más reciente.
+let numeroSolicitud = 0;
+
 function adaptarMaterial(material) {
   const fecha = material.fechaSubida
     ? new Date(material.fechaSubida).toLocaleDateString('es-UY', {
@@ -339,6 +436,9 @@ function adaptarMaterial(material) {
     tipo: material.tipoArchivo,
     tamano: 'Archivo',
     fecha,
+    fechaOrden: material.fechaSubida
+      ? new Date(material.fechaSubida).getTime()
+      : 0,
     categoria: material.categoria,
     icono: {
       PDF: 'picture_as_pdf',
@@ -355,18 +455,68 @@ function adaptarMaterial(material) {
 }
 
 async function cargarMateriales() {
+  const solicitudActual = ++numeroSolicitud;
+
   cargandoMateriales.value = true;
 
   try {
-    const respuesta = await api.get('/materiales', {
-      params: esAdministrador.value
-        ? { incluirInactivos: true }
-        : {}
-    });
+    const params = {
+      pagina: paginaActual.value,
+      limite: limitePorPagina,
+      orden: ordenMateriales.value,
+      estado: esAdministrador.value
+        ? filtroEstado.value
+        : 'todos'
+    };
 
-    materiales.value = respuesta.data.materiales.map(adaptarMaterial);
+    // Agregar búsqueda solamente cuando tenga contenido.
+    if (filtro.value.trim()) {
+      params.busqueda = filtro.value.trim();
+    }
+
+    if (filtroCategoria.value) {
+      params.categoria = filtroCategoria.value;
+    }
+
+    if (filtroTipoArchivo.value) {
+      params.tipoArchivo = filtroTipoArchivo.value;
+    }
+
+    if (esAdministrador.value) {
+      params.incluirInactivos = true;
+    }
+
+    const respuesta = await api.get('/materiales', { params });
+
+    // Ignorar respuestas de solicitudes anteriores.
+    if (solicitudActual !== numeroSolicitud) return;
+
+    const datos = respuesta.data;
+
+    totalMateriales.value = datos.total;
+    totalPaginas.value = datos.totalPaginas;
+    categoriasDisponibles.value = (datos.categorias || [])
+      .sort((a, b) => a.localeCompare(b, 'es'))
+      .map(categoria => ({
+        label: categoria,
+        value: categoria
+      }));
+
+    // Si se eliminó el último material de una página,
+    // regresar a la última página que todavía tenga resultados.
+    if (
+      totalPaginas.value > 0 &&
+      paginaActual.value > totalPaginas.value
+    ) {
+      paginaActual.value = totalPaginas.value;
+      return;
+    }
+
+    materiales.value = datos.materiales.map(adaptarMaterial);
 
   } catch (error) {
+    if (solicitudActual !== numeroSolicitud) return;
+
     console.error('Error al cargar materiales:', error);
 
     $q.notify({
@@ -376,7 +526,9 @@ async function cargarMateriales() {
     });
 
   } finally {
-    cargandoMateriales.value = false;
+    if (solicitudActual === numeroSolicitud) {
+      cargandoMateriales.value = false;
+    }
   }
 }
 
@@ -384,24 +536,100 @@ onMounted(() => {
   cargarMateriales();
 });
 
-// === Búsqueda ===
+// === Búsqueda y filtros ===
+
 const filtro = ref('');
-const materialesFiltrados = computed(() => {
-  const q = filtro.value?.toLowerCase().trim() ?? '';
-  if (!q) return materiales.value;
-  return materiales.value.filter(
-    (m) =>
-      m.titulo.toLowerCase().includes(q) ||
-      m.descripcion.toLowerCase().includes(q),
-  );
+
+const filtroCategoria = ref(null);
+const filtroTipoArchivo = ref(null);
+
+// Por defecto, el administrador visualiza todos los estados.
+const filtroEstado = ref('todos');
+
+// Ordenamiento de materiales.
+const ordenMateriales = ref('recientes');
+
+const opcionesOrdenamiento = [
+  { label: 'Más recientes', value: 'recientes' },
+  { label: 'Más antiguos', value: 'antiguos' },
+  { label: 'Título: A - Z', value: 'az' },
+  { label: 'Título: Z - A', value: 'za' }
+];
+
+// Categorías disponibles según los materiales cargados.
+const categoriasDisponibles = ref([]);
+
+// Tipos de archivo.
+const tiposDisponibles = [
+  { label: 'PDF', value: 'PDF' },
+  { label: 'Word', value: 'Word' },
+  { label: 'Excel', value: 'Excel' },
+  { label: 'Imagen', value: 'Imagen' }
+];
+
+// Estados disponibles para el administrador.
+const estadosDisponibles = [
+  { label: 'Todos', value: 'todos' },
+  { label: 'Activos', value: 'activo' },
+  { label: 'Desactivados', value: 'inactivo' }
+];
+
+// Aplicación combinada de filtros.
+const materialesFiltrados = computed(() => materiales.value);
+
+// Cuando cambian los filtros o el orden,
+// volver a la primera página y consultar al backend.
+watch(
+  [
+    filtro,
+    filtroCategoria,
+    filtroTipoArchivo,
+    filtroEstado,
+    ordenMateriales
+  ],
+  () => {
+    if (paginaActual.value !== 1) {
+      paginaActual.value = 1;
+    } else {
+      cargarMateriales();
+    }
+  }
+);
+
+// Cuando cambia la página, consultar los nuevos materiales.
+watch(paginaActual, () => {
+  cargarMateriales();
 });
 
+// Restablecer todos los filtros.
+function limpiarFiltros() {
+  filtro.value = '';
+  filtroCategoria.value = null;
+  filtroTipoArchivo.value = null;
+  filtroEstado.value = 'todos';
+  ordenMateriales.value = 'recientes';
+  paginaActual.value = 1;
+}
+
 // === Badges y acciones dinámicas (v-for) ===
-const badgesDe = (m) => [
-  { label: m.tipo, color: 'blue-1', textColor: 'primary' },
-  { label: m.categoria, color: 'grey-3', textColor: 'grey-8' },
-  { label: m.fecha, color: 'grey-3', textColor: 'grey-8' }
-];
+const badgesDe = (m) => {
+  const badges = [
+    { label: m.tipo, color: 'blue-1', textColor: 'primary' },
+    { label: m.categoria, color: 'grey-3', textColor: 'grey-8' },
+    { label: m.fecha, color: 'grey-3', textColor: 'grey-8' }
+  ];
+
+  // El estado solo se muestra al administrador.
+  if (esAdministrador.value) {
+    badges.unshift(
+      m.activo
+        ? { label: 'Activo', color: 'green-1', textColor: 'positive' }
+        : { label: 'Desactivado', color: 'red-1', textColor: 'negative' }
+    );
+  }
+
+  return badges;
+};
 
 const accionesDe = (m) => {
   const list = [];
@@ -867,6 +1095,18 @@ async function publicarDocumento() {
 .material-card:hover {
   border-color: #c5d5ea;
   box-shadow: 0 4px 12px rgba(16, 29, 61, 0.08);
+}
+
+/* Materiales desactivados */
+.material-card-inactivo {
+  background-color: #fafafa;
+  border: 1px dashed #d32f2f;
+  opacity: 0.85;
+}
+
+.material-card-inactivo:hover {
+  border-color: #d32f2f;
+  box-shadow: 0 4px 12px rgba(211, 47, 47, 0.08);
 }
 
 /* Filas de permisos */
