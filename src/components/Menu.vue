@@ -93,7 +93,7 @@ const opciones_menu = [
   { label: "Materiales", icon: "fas fa-file-zipper", link: "/materiales" },
   { label: "Votaciones", icon: "fas fa-check-to-slot", link: "/votaciones" },
   { label: "Calendario", icon: "fas fa-calendar-days", link: "/calendario" },
-  { label: "resultados", icon: "fas fa-chart-column", link: "/resultados" },
+  { label: "Resultados", icon: "fas fa-chart-column", link: "/resultados" },
   { label: "Administracion", icon: "fas fa-solid fa-gear", link: "/administracion" },
 ]
 </script>
