@@ -1,20 +1,19 @@
 <template>
   <!-- Fondo transparente, centrado vertical y horizontalmente -->
   <q-page class="flex flex-center q-pa-md">
-    
     <!-- Tarjeta del Login (Más grande y centrada) -->
     <q-card class="login-card shadow-8 q-pa-xl">
-      
       <!-- Encabezado: Logo y Títulos -->
       <div class="text-center q-mb-xl">
-        <img src="/icons/libro.png" style="height: 80px;" class="q-mb-md" alt="ATD" />
+        <img src="/icons/libro.png" style="height: 80px" class="q-mb-md" alt="ATD" />
         <div class="text-h4 text-weight-bold texto-titulo q-mb-sm">Iniciar Sesión</div>
-        <div class="text-subtitle1 text-grey-7">Ingresa tus credenciales para continuar</div>
+        <div class="text-subtitle1 text-grey-7">
+          Ingresa tus credenciales para continuar
+        </div>
       </div>
 
       <!-- Formulario -->
       <q-form @submit.prevent="onSubmit" class="q-gutter-y-lg">
-        
         <!-- Input Correo Electrónico -->
         <q-input
           v-model="email"
@@ -24,7 +23,10 @@
           bg-color="blue-1"
           color="primary"
           class="input-custom"
-          :rules="[val => !!val || 'El correo es obligatorio', val => /.+@.+\..+/.test(val) || 'Correo inválido']"
+          :rules="[
+            (val) => !!val || 'El correo es obligatorio',
+            (val) => /.+@.+\..+/.test(val) || 'Correo inválido',
+          ]"
         >
           <template v-slot:prepend>
             <!-- Icono con fondo azul simulado -->
@@ -43,7 +45,7 @@
           bg-color="blue-1"
           color="primary"
           class="input-custom"
-          :rules="[val => !!val || 'La contraseña es obligatoria']"
+          :rules="[(val) => !!val || 'La contraseña es obligatoria']"
         >
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
@@ -58,7 +60,9 @@
             />
           </template>
         </q-input>
-
+        <div v-if="errorLogin" class="text-negative text-center">
+          {{ errorLogin }}
+        </div>
         <!-- Botón de Ingresar -->
         <q-btn
           label="INGRESAR AL SISTEMA"
@@ -68,38 +72,59 @@
           rounded
           unelevated
           size="lg"
+          :loading="cargando"
+          :disable="cargando"
         />
       </q-form>
 
       <!-- Enlace a Registro -->
       <div class="text-center q-mt-xl text-subtitle1 text-grey-8">
-        ¿No tienes cuenta? 
+        ¿No tienes cuenta?
         <a href="/registro" class="texto-titulo text-weight-bold enlace-registro">
           Regístrate aquí
         </a>
       </div>
-
     </q-card>
-
   </q-page>
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useAuthStore } from '../../stores/auth';
 
-const router = useRouter()
+const router = useRouter();
+const authStore = useAuthStore();
 
-// Variables del formulario (con los datos de ejemplo de tu imagen)
-const email = ref('admin@gmail.com')
-const password = ref('12345678')
-const isPwd = ref(true)
+// Datos del formulario
+const email = ref('');
+const password = ref('');
+const isPwd = ref(true);
 
-// Función que se ejecuta al enviar el formulario
-const onSubmit = () => {
-  console.log('Intentando iniciar sesión con:', email.value, password.value)
-  // Aquí iría tu lógica de autenticación
-}
+// Estados
+const cargando = ref(false);
+const errorLogin = ref('');
+
+const onSubmit = async () => {
+  cargando.value = true;
+  errorLogin.value = '';
+
+  try {
+    await authStore.login(
+      email.value.trim(),
+      password.value
+    );
+
+    // Inicio de sesión correcto
+    router.push('/');
+  } catch (error) {
+    errorLogin.value =
+      error.response?.data?.mensaje ||
+      'No se pudo conectar con el servidor';
+  } finally {
+    cargando.value = false;
+  }
+};
 </script>
 
 <style scoped>
@@ -114,7 +139,7 @@ const onSubmit = () => {
 }
 
 .texto-titulo {
-  color: #101D3D; /* El azul oscuro de tu paleta */
+  color: #101d3d; /* El azul oscuro de tu paleta */
 }
 
 /* =========================================
@@ -122,7 +147,7 @@ const onSubmit = () => {
    ========================================= */
 /* Hace que los inputs sean un poco más altos */
 .input-custom :deep(.q-field__control) {
-  height: 60px; 
+  height: 60px;
 }
 
 /* El cuadradito azul a la izquierda del input */
@@ -139,7 +164,7 @@ const onSubmit = () => {
    BOTÓN
    ========================================= */
 .btn-login {
-  background-color: #1976d2 !important; 
+  background-color: #1976d2 !important;
   height: 56px;
   font-size: 1rem;
   letter-spacing: 0.5px;

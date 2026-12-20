@@ -1,32 +1,60 @@
 <template>
   <q-page class="flex flex-center q-pa-md">
-    
     <!-- 1. Cambiamos a q-pa-lg para reducir el relleno interno -->
     <q-card class="login-card shadow-8 q-pa-lg">
-      
       <!-- 2. Reducimos el margen inferior del encabezado a q-mb-md y el logo a 60px -->
       <div class="text-center q-mb-md">
-        <img src="/icons/libro.png" style="height: 60px;" class="q-mb-sm" alt="ATD" />
+        <img src="/icons/libro.png" style="height: 60px" class="q-mb-sm" alt="ATD" />
         <div class="text-h4 text-weight-bold texto-titulo q-mb-xs">Crear Cuenta</div>
         <div class="text-subtitle1 text-grey-7">Completa tus datos para registrarte</div>
       </div>
 
       <!-- 3. Reducimos el espacio entre inputs de q-gutter-y-lg a q-gutter-y-md -->
       <q-form @submit.prevent="onSubmit" class="q-gutter-y-md">
-        
         <q-input
           v-model="nombre"
-          label="Nombre completo"
-          type="text"
+          label="Nombre"
           outlined
           bg-color="blue-1"
           color="primary"
           class="input-custom"
-          :rules="[val => !!val || 'El nombre es obligatorio']"
+          :rules="[(val) => !!val?.trim() || 'El nombre es obligatorio']"
         >
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="person" color="white" size="20px" />
+            </div>
+          </template>
+        </q-input>
+
+        <q-input
+          v-model="apellido"
+          label="Apellido"
+          outlined
+          bg-color="blue-1"
+          color="primary"
+          class="input-custom"
+          :rules="[(val) => !!val?.trim() || 'El apellido es obligatorio']"
+        >
+          <template v-slot:prepend>
+            <div class="icono-input flex flex-center">
+              <q-icon name="person" color="white" size="20px" />
+            </div>
+          </template>
+        </q-input>
+
+        <q-input
+          v-model="cedula"
+          label="Cédula de identidad"
+          outlined
+          bg-color="blue-1"
+          color="primary"
+          class="input-custom"
+          :rules="[(val) => !!val?.trim() || 'La cédula es obligatoria']"
+        >
+          <template v-slot:prepend>
+            <div class="icono-input flex flex-center">
+              <q-icon name="badge" color="white" size="20px" />
             </div>
           </template>
         </q-input>
@@ -39,11 +67,44 @@
           bg-color="blue-1"
           color="primary"
           class="input-custom"
-          :rules="[val => !!val || 'El correo es obligatorio', val => /.+@.+\..+/.test(val) || 'Correo inválido']"
+          :rules="[
+            (val) => !!val || 'El correo es obligatorio',
+            (val) => /.+@.+\..+/.test(val) || 'Correo inválido',
+          ]"
         >
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="email" color="white" size="20px" />
+            </div>
+          </template>
+        </q-input>
+
+        <q-input
+          v-model="institucion"
+          label="Institución"
+          outlined
+          bg-color="blue-1"
+          color="primary"
+          class="input-custom"
+        >
+          <template v-slot:prepend>
+            <div class="icono-input flex flex-center">
+              <q-icon name="school" color="white" size="20px" />
+            </div>
+          </template>
+        </q-input>
+
+        <q-input
+          v-model="departamento"
+          label="Departamento"
+          outlined
+          bg-color="blue-1"
+          color="primary"
+          class="input-custom"
+        >
+          <template v-slot:prepend>
+            <div class="icono-input flex flex-center">
+              <q-icon name="location_on" color="white" size="20px" />
             </div>
           </template>
         </q-input>
@@ -56,7 +117,10 @@
           bg-color="blue-1"
           color="primary"
           class="input-custom"
-          :rules="[val => !!val || 'La contraseña es obligatoria', val => val.length >= 6 || 'Mínimo 6 caracteres']"
+          :rules="[
+            (val) => !!val || 'La contraseña es obligatoria',
+            (val) => val.length >= 6 || 'Mínimo 6 caracteres',
+          ]"
         >
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
@@ -81,8 +145,8 @@
           color="primary"
           class="input-custom"
           :rules="[
-            val => !!val || 'Debes confirmar la contraseña',
-            val => val === password || 'Las contraseñas no coinciden'
+            (val) => !!val || 'Debes confirmar la contraseña',
+            (val) => val === password || 'Las contraseñas no coinciden',
           ]"
         >
           <template v-slot:prepend>
@@ -99,6 +163,14 @@
           </template>
         </q-input>
 
+        <div v-if="errorRegistro" class="text-negative text-center">
+          {{ errorRegistro }}
+        </div>
+
+        <div v-if="registroExitoso" class="text-positive text-center">
+          {{ registroExitoso }}
+        </div>
+
         <!-- 4. Reducimos el margen superior del botón de q-mt-xl a q-mt-lg -->
         <q-btn
           label="REGISTRARSE"
@@ -108,60 +180,114 @@
           rounded
           unelevated
           size="lg"
+          :loading="cargando"
+          :disable="cargando"
         />
       </q-form>
 
       <!-- 5. Reducimos el margen superior del texto final -->
       <div class="text-center q-mt-md text-subtitle2 text-grey-8">
-        ¿Ya tienes cuenta? 
+        ¿Ya tienes cuenta?
         <a href="/login" class="texto-titulo text-weight-bold enlace-registro">
           Inicia sesión aquí
         </a>
       </div>
-
     </q-card>
-
   </q-page>
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref } from "vue";
+import { useRouter } from "vue-router";
+import { useAuthStore } from "../../stores/auth";
 
-const router = useRouter()
+const router = useRouter();
+const authStore = useAuthStore();
 
-const nombre = ref('')
-const email = ref('')
-const password = ref('')
-const confirmPassword = ref('')
+const nombre = ref("");
+const apellido = ref("");
+const cedula = ref("");
+const email = ref("");
+const institucion = ref("");
+const departamento = ref("");
+const password = ref("");
+const confirmPassword = ref("");
 
-const isPwd = ref(true)
-const isPwdConfirm = ref(true)
+const isPwd = ref(true);
+const isPwdConfirm = ref(true);
 
-const onSubmit = () => {
-  console.log('Registrando usuario:', {
-    nombre: nombre.value,
-    email: email.value,
-    password: password.value
-  })
-}
+const cargando = ref(false);
+const errorRegistro = ref("");
+const registroExitoso = ref("");
+
+const onSubmit = async () => {
+  errorRegistro.value = "";
+  registroExitoso.value = "";
+
+  if (password.value.length < 8) {
+    errorRegistro.value = "La contraseña debe tener al menos 8 caracteres";
+    return;
+  }
+
+  if (password.value !== confirmPassword.value) {
+    errorRegistro.value = "Las contraseñas no coinciden";
+    return;
+  }
+
+  cargando.value = true;
+
+  try {
+    const respuesta = await authStore.register({
+      nombre: nombre.value.trim(),
+      apellido: apellido.value.trim(),
+      cedula: cedula.value.trim(),
+      email: email.value.trim(),
+      password: password.value,
+      institucion: institucion.value.trim(),
+      departamento: departamento.value.trim(),
+    });
+
+    registroExitoso.value =
+      respuesta.mensaje +
+      ". Tu cuenta está pendiente de habilitación por un administrador.";
+
+    nombre.value = "";
+    apellido.value = "";
+    cedula.value = "";
+    email.value = "";
+    institucion.value = "";
+    departamento.value = "";
+    password.value = "";
+    confirmPassword.value = "";
+
+    setTimeout(() => {
+      router.push("/login");
+    }, 3000);
+  } catch (error) {
+    errorRegistro.value =
+      error.response?.data?.mensaje ||
+      "No se pudo completar el registro. Verificá la conexión con el servidor.";
+  } finally {
+    cargando.value = false;
+  }
+};
 </script>
 
 <style scoped>
 .login-card {
   width: 100%;
   max-width: 500px; /* Lo hice un poquito más angosto también, de 550 a 500 */
-  border-radius: 20px; 
+  border-radius: 20px;
   background-color: #ffffff;
 }
 
 .texto-titulo {
-  color: #101D3D; 
+  color: #101d3d;
 }
 
 /* 6. Reducimos la altura de los inputs de 60px a 50px */
 .input-custom :deep(.q-field__control) {
-  height: 50px; 
+  height: 50px;
 }
 
 /* Ajustamos el tamaño del icono para que encaje en el input más chico */
@@ -170,12 +296,12 @@ const onSubmit = () => {
   width: 34px;
   height: 34px;
   border-radius: 6px;
-  margin-left: -6px; 
+  margin-left: -6px;
   margin-right: 8px;
 }
 
 .btn-login {
-  background-color: #1976d2 !important; 
+  background-color: #1976d2 !important;
   height: 50px; /* Botón un poco más fino */
   font-size: 0.95rem;
   letter-spacing: 0.5px;
