@@ -1,262 +1,594 @@
 <template>
   <q-page class="q-pa-md">
     <div class="page-container">
+
       <!-- Encabezado -->
       <div class="row items-center q-mb-sm">
         <q-btn flat round dense icon="arrow_back" color="primary" class="q-mr-sm" @click="router.push('/materiales')">
           <q-tooltip>Volver a materiales</q-tooltip>
         </q-btn>
+
         <q-icon name="how_to_vote" size="28px" color="primary" class="q-mr-sm" />
-        <div class="text-h5 text-weight-bold text-atd">Votaciones</div>
-      </div>
 
-      <p class="text-body2 text-grey-7 q-mb-md">{{ subtitulo }}</p>
-
-      <!-- Selector de documento -->
-      <div class="row q-col-gutter-md items-center q-mb-lg">
-        <div class="col-12 col-md-6">
-          <q-select
-            v-model="documentoSeleccionado"
-            :options="documentos"
-            option-label="titulo"
-            label="Documento en votación"
-            outlined
-            dense
-            :disable="!documentos.length"
-          >
-            <template v-slot:prepend>
-              <q-icon name="description" />
-            </template>
-          </q-select>
+        <div class="text-h5 text-weight-bold text-atd">
+          Votaciones
         </div>
+
+        <q-space />
+
+        <q-btn v-if="rolUsuario === 'admin'" unelevated color="primary" icon="settings" label="Administrar votaciones"
+          class="q-mr-sm" @click="router.push('/votaciones/administrar')" />
+
+        <q-btn flat round dense icon="refresh" color="primary" :loading="cargando" @click="cargarDatos">
+          <q-tooltip>Actualizar información</q-tooltip>
+        </q-btn>
       </div>
 
-      <template v-if="documentoSeleccionado">
-        <div class="row q-col-gutter-lg">
-          <!-- Columna izquierda: documento + voto -->
+      <p class="text-body2 text-grey-7 q-mb-md">
+        Consultá las votaciones de tu institución, revisá los documentos
+        de las mesas y participá de la votación general.
+      </p>
+
+      <!-- Mensajes -->
+      <q-banner v-if="mensaje" rounded :class="[
+        'q-mb-md',
+        mensaje.tipo === 'error'
+          ? 'bg-red-1 text-negative'
+          : 'bg-green-1 text-positive'
+      ]">
+        {{ mensaje.texto }}
+
+        <template v-slot:action>
+          <q-btn flat dense round icon="close" @click="mensaje = null" />
+        </template>
+      </q-banner>
+
+      <!-- Carga -->
+      <div v-if="cargando && !votaciones.length" class="flex flex-center q-pa-xl">
+        <q-spinner-dots size="48px" color="primary" />
+      </div>
+
+      <template v-else>
+
+        <!-- Selector de votación -->
+        <div class="row q-col-gutter-md items-center q-mb-lg">
           <div class="col-12 col-md-7">
-            <!-- Info del documento -->
-            <q-card class="info-card q-pa-md q-mb-lg">
-              <div class="row items-start no-wrap">
-                <q-avatar size="44px" color="blue-1" text-color="primary" class="q-mr-md">
-                  <q-icon :name="documentoSeleccionado.icono || 'description'" size="24px" />
-                </q-avatar>
+            <q-select v-model="votacionSeleccionada" :options="votaciones" option-label="titulo"
+              label="Seleccionar votación" outlined dense emit-value="false" :loading="cargando"
+              :disable="!votaciones.length" @update:model-value="seleccionarVotacion">
+              <template v-slot:prepend>
+                <q-icon name="ballot" />
+              </template>
 
-                <div class="col" style="min-width: 0">
-                  <div class="text-subtitle1 text-weight-bold text-atd ellipsis">
-                    {{ documentoSeleccionado.titulo }}
-                  </div>
-                  <div class="text-body2 text-grey-7">
-                    {{ documentoSeleccionado.descripcion }}
-                  </div>
-                  <div class="row q-mt-xs q-gutter-xs">
-                    <q-badge
-                      v-for="b in badgesDoc"
-                      :key="b.label"
-                      :color="b.color"
-                      :text-color="b.textColor"
-                    >
-                      {{ b.label }}
-                    </q-badge>
-                  </div>
-                </div>
-
-                <q-btn
-                  flat
-                  color="primary"
-                  icon="visibility"
-                  label="Ver documento"
-                  class="q-ml-sm"
-                  @click="visorVisible = true"
-                />
-              </div>
-            </q-card>
-
-            <!-- Panel de voto -->
-            <q-card class="voto-card q-pa-md">
-              <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
-                <q-icon name="ballot" size="20px" class="q-mr-xs" />
-                Emití tu voto
-              </div>
-
-              <div class="row q-col-gutter-md">
-                <div v-for="op in opcionesVoto" :key="op.valor" class="col-12 col-sm-4">
-                  <div
-                    class="voto-option"
-                    :class="[op.valor, { selected: votoSeleccionado === op.valor }]"
-                    @click="votoSeleccionado = op.valor"
-                  >
-                    <q-icon :name="op.icon" size="36px" :color="op.color" class="q-mb-xs" />
-                    <div class="text-body2 text-weight-bold text-atd">{{ op.label }}</div>
-                    <q-icon
-                      v-if="votoSeleccionado === op.valor"
-                      name="check_circle"
-                      color="primary"
-                      size="18px"
-                      class="q-mt-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div class="row items-center q-mt-lg q-col-gutter-sm">
-                <div class="col-12 col-sm">
-                  <div v-if="miVoto" class="text-body2 text-grey-8">
-                    Tu voto registrado:
-                    <q-badge
-                      :color="badgeDe(miVoto.voto).color"
-                      :text-color="badgeDe(miVoto.voto).textColor"
-                      class="q-ml-xs"
-                    >
-                      {{ labelDe(miVoto.voto) }}
-                    </q-badge>
-                  </div>
-                  <div v-else class="text-body2 text-grey-7">
-                    Todavía no registraste tu voto.
-                  </div>
-                </div>
-
-                <div class="col-12 col-sm-auto">
-                  <q-btn
-                    color="primary"
-                    :icon="miVoto ? 'swap_horiz' : 'how_to_vote'"
-                    :label="miVoto ? 'Cambiar voto' : 'Confirmar voto'"
-                    :disable="!puedeConfirmar"
-                    @click="confirmarVoto"
-                  />
-                </div>
-              </div>
-            </q-card>
+              <template v-slot:option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section>
+                    <q-item-label>
+                      {{ scope.opt.titulo }}
+                    </q-item-label>
+                    <q-item-label caption>
+                      {{ scope.opt.estadoLabel }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+            </q-select>
           </div>
+        </div>
 
-          <!-- Columna derecha: resultados + votos -->
-          <div class="col-12 col-md-5">
-            <!-- Resultados -->
-            <q-card class="result-card q-pa-md">
-              <div class="row items-center q-mb-md">
-                <div class="col text-subtitle1 text-weight-bold text-atd">
-                  <q-icon name="bar_chart" size="20px" class="q-mr-xs" />
-                  Resultados parciales
+        <!-- Sin votaciones -->
+        <div v-if="!votaciones.length" class="text-center q-pa-xl text-grey-7">
+          <q-icon name="how_to_vote" size="64px" color="grey-4" class="q-mb-md" />
+
+          <div class="text-body1">
+            No hay votaciones disponibles para tu institución.
+          </div>
+        </div>
+
+        <template v-else-if="votacionSeleccionada">
+
+          <!-- Información general -->
+          <q-card class="info-card q-pa-md q-mb-lg">
+            <div class="row items-start no-wrap">
+              <q-avatar size="48px" color="blue-1" text-color="primary" class="q-mr-md">
+                <q-icon name="how_to_vote" size="26px" />
+              </q-avatar>
+
+              <div class="col" style="min-width: 0">
+                <div class="text-h6 text-weight-bold text-atd">
+                  {{ votacionSeleccionada.titulo }}
                 </div>
-                <div class="col-auto text-caption text-grey-7">
-                  {{ totalVotos }} {{ totalVotos === 1 ? 'voto' : 'votos' }}
+
+                <div v-if="votacionSeleccionada.descripcion" class="text-body2 text-grey-7 q-mt-xs">
+                  {{ votacionSeleccionada.descripcion }}
+                </div>
+
+                <div class="row q-gutter-xs q-mt-sm">
+                  <q-badge :color="estadoColor(votacionSeleccionada.estado)"
+                    :label="votacionSeleccionada.estadoLabel" />
+
+                  <q-badge color="grey-3" text-color="grey-8" :label="votacionSeleccionada.categoria || 'General'" />
+                </div>
+              </div>
+            </div>
+
+            <q-separator class="q-my-md" />
+
+            <div class="row q-col-gutter-md">
+              <div class="col-12 col-sm-6">
+                <div class="text-caption text-grey-7">
+                  Fecha de inicio
+                </div>
+                <div class="text-body2 text-weight-medium">
+                  {{ formatearFecha(votacionSeleccionada.fechaInicio) }}
                 </div>
               </div>
 
-              <div v-for="r in resultados" :key="r.valor" class="q-mb-md">
-                <div class="row items-center q-mb-xs">
-                  <q-icon :name="r.icon" :color="r.color" size="18px" class="q-mr-xs" />
-                  <div class="col text-body2 text-atd">{{ r.label }}</div>
-                  <div class="col-auto text-body2 text-weight-bold text-atd">{{ r.count }}</div>
-                  <div class="col-auto text-caption text-grey-7 q-ml-sm pct-col">
-                    {{ r.porcentaje }}%
+              <div class="col-12 col-sm-6">
+                <div class="text-caption text-grey-7">
+                  Fecha de finalización
+                </div>
+                <div class="text-body2 text-weight-medium">
+                  {{ formatearFecha(votacionSeleccionada.fechaFin) }}
+                </div>
+              </div>
+            </div>
+          </q-card>
+
+
+          <!-- Materiales relacionados -->
+          <q-card class="info-card q-pa-md q-mb-lg">
+            <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
+              <q-icon name="folder_open" size="20px" class="q-mr-xs" />
+              Materiales relacionados
+            </div>
+
+            <div v-if="materiales.length" class="column q-gutter-sm">
+              <div v-for="material in materiales" :key="material._id" class="material-row q-pa-sm">
+                <div class="row items-center no-wrap">
+                  <q-avatar size="36px" color="blue-1" text-color="primary" class="q-mr-sm">
+                    <q-icon :name="iconoMaterial(material.tipoArchivo)" />
+                  </q-avatar>
+
+                  <div class="col" style="min-width: 0">
+                    <div class="text-body2 text-weight-medium text-atd ellipsis">
+                      {{ material.titulo }}
+                    </div>
+
+                    <div v-if="material.descripcion" class="text-caption text-grey-7">
+                      {{ material.descripcion }}
+                    </div>
+
+                    <div class="text-caption text-grey-6">
+                      {{ material.tipoArchivo || 'Documento' }}
+                    </div>
                   </div>
                 </div>
-                <q-linear-progress
-                  :value="r.porcentaje / 100"
-                  :color="r.color"
-                  track-color="grey-3"
-                  rounded
-                  size="8px"
-                />
+
+                <div class="row justify-end q-gutter-sm q-mt-sm">
+                  <q-btn v-if="material.tipoArchivo === 'PDF' || material.tipoArchivo === 'Imagen'" dense outline
+                    color="primary" icon="visibility" label="Visualizar" :loading="cargandoMaterial === material._id"
+                    @click="visualizarMaterial(material)" />
+
+                  <q-btn dense unelevated color="primary" icon="download" label="Descargar"
+                    :loading="descargandoMaterial === material._id" @click="descargarMaterial(material)" />
+                </div>
+              </div>
+            </div>
+
+            <div v-else class="text-body2 text-grey-7">
+              No hay materiales relacionados.
+            </div>
+          </q-card>
+
+
+          <!-- Puntos a tratar -->
+          <q-card class="info-card q-pa-md q-mb-lg">
+            <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
+              <q-icon name="format_list_numbered" size="20px" class="q-mr-xs" />
+              Puntos a tratar
+            </div>
+
+            <div v-if="puntos.length">
+              <q-list separator>
+                <q-item v-for="(punto, index) in puntos" :key="punto._id || index" class="q-px-none">
+                  <q-item-section avatar>
+                    <q-avatar color="blue-1" text-color="primary" size="32px">
+                      {{ index + 1 }}
+                    </q-avatar>
+                  </q-item-section>
+
+                  <q-item-section>
+                    <q-item-label class="text-weight-medium text-atd">
+                      {{ punto.texto }}
+                    </q-item-label>
+
+                    <q-item-label v-if="punto.descripcion" caption class="text-grey-7">
+                      {{ punto.descripcion }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </div>
+
+            <div v-else class="text-body2 text-grey-7">
+              No hay puntos registrados.
+            </div>
+          </q-card>
+
+          <!-- Mesas -->
+          <q-card class="info-card q-pa-md q-mb-lg">
+            <div class="row items-center q-mb-md">
+              <div class="col text-subtitle1 text-weight-bold text-atd">
+                <q-icon name="groups" size="20px" class="q-mr-xs" />
+                Mesas de trabajo
+              </div>
+
+              <q-btn flat round dense icon="refresh" color="primary" :loading="cargandoMesas" @click="cargarMesas">
+                <q-tooltip>Actualizar mesas</q-tooltip>
+              </q-btn>
+            </div>
+
+            <div v-if="cargandoMesas" class="flex flex-center q-pa-md">
+              <q-spinner-dots color="primary" size="32px" />
+            </div>
+
+            <div v-else-if="mesas.length">
+              <q-expansion-item v-for="mesa in mesas" :key="mesa._id" expand-separator icon="table_chart"
+                :label="mesa.nombre" :caption="mesa.descripcion || 'Mesa de trabajo'"
+                header-class="text-atd text-weight-medium" :default-opened="esDocente && esIntegranteMesa(mesa)">
+                <div class="q-pa-md bg-grey-1">
+
+                  <div class="text-caption text-grey-7 q-mb-xs">
+                    Integrantes
+                  </div>
+
+                  <div v-if="mesa.integrantes?.length" class="row q-gutter-xs q-mb-md">
+                    <q-chip v-for="integrante in mesa.integrantes" :key="integrante._id" dense color="blue-1"
+                      text-color="primary" icon="person">
+                      {{ nombreUsuario(integrante) }}
+                    </q-chip>
+                  </div>
+
+                  <div v-else class="text-caption text-grey-7 q-mb-md">
+                    Sin integrantes asignados.
+                  </div>
+
+                  <div class="text-caption text-grey-7 q-mb-xs">
+                    Puntos asignados
+                  </div>
+
+                  <div v-if="mesa.puntosAsignados?.length" class="column q-gutter-xs q-mb-md">
+                    <div v-for="idPunto in mesa.puntosAsignados" :key="String(idPunto)" class="text-body2">
+                      <q-icon name="check_circle" color="positive" size="16px" />
+                      {{ nombrePunto(idPunto) }}
+                    </div>
+                  </div>
+
+                  <div v-else class="text-caption text-grey-7 q-mb-md">
+                    Sin puntos asignados.
+                  </div>
+
+                  <q-separator class="q-my-md" />
+
+                  <!-- DOCUMENTO DE LA MESA -->
+                  <div class="row items-center">
+                    <div class="col">
+                      <div class="text-body2 text-weight-medium text-atd">
+                        Documento de la mesa
+                      </div>
+
+                      <div class="text-caption text-grey-7">
+                        <template v-if="mesa.documentoPDF">
+                          {{ mesa.documentoPDF.nombreOriginal }}
+                        </template>
+
+                        <template v-else>
+                          Todavía no se subió un documento.
+                        </template>
+                      </div>
+                    </div>
+
+                    <div class="col-auto">
+                      <q-btn v-if="mesa.documentoPDF" outline color="primary" icon="picture_as_pdf" label="Ver PDF"
+                        :loading="descargandoMesa === mesa._id" @click="abrirDocumentoMesa(mesa)" />
+                    </div>
+                  </div>
+
+                  <!-- ENTREGA DEL PDF: SOLAMENTE INTEGRANTES DOCENTES -->
+                  <div v-if="
+                    esDocente &&
+                    esIntegranteMesa(mesa) &&
+                    votacionSeleccionada.estado === 'trabajo_mesas'
+                  " class="q-mt-md">
+                    <q-separator class="q-mb-md" />
+
+                    <div class="text-subtitle2 text-atd q-mb-sm">
+                      <q-icon name="upload_file" color="primary" class="q-mr-xs" />
+                      Entregar documento de la mesa
+                    </div>
+
+                    <template v-if="!mesa.pdfBloqueado">
+                      <q-file v-model="archivosPDF[mesa._id]" outlined dense clearable accept=".pdf,application/pdf"
+                        label="Seleccionar documento PDF" max-file-size="10485760" @rejected="mostrarErrorArchivo">
+                        <template #prepend>
+                          <q-icon name="attach_file" />
+                        </template>
+                      </q-file>
+
+                      <q-btn class="q-mt-sm" color="primary" unelevated icon="upload" label="Entregar documento"
+                        :disable="!archivosPDF[mesa._id]" :loading="subiendoMesa === mesa._id"
+                        @click="subirPDFMesa(mesa)" />
+
+                      <div v-if="mesa.documentoPDF" class="text-caption text-orange-9 q-mt-sm">
+                        La corrección está habilitada. Al entregar el nuevo PDF,
+                        se reemplazará el documento anterior.
+                      </div>
+                    </template>
+
+                    <div v-else class="text-caption text-positive">
+                      <q-icon name="lock" class="q-mr-xs" />
+                      El documento ya fue entregado y está bloqueado.
+                      Si necesitás corregirlo, el administrador deberá habilitar una corrección.
+                    </div>
+                  </div>
+
+                </div>
+              </q-expansion-item>
+            </div>
+
+            <div v-else class="text-body2 text-grey-7">
+              Todavía no hay mesas creadas para esta votación.
+            </div>
+          </q-card>
+
+          <!-- Participación -->
+          <q-card class="result-card q-pa-md q-mb-lg">
+            <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
+              <q-icon name="groups" size="20px" class="q-mr-xs" />
+              Participación docente
+            </div>
+
+            <div v-if="cargandoParticipacion" class="flex flex-center q-pa-md">
+              <q-spinner-dots color="primary" size="32px" />
+            </div>
+
+            <template v-else-if="participacion">
+              <div class="row q-col-gutter-md">
+                <div class="col-4">
+                  <div class="text-caption text-grey-7">
+                    Habilitados
+                  </div>
+                  <div class="text-h5 text-weight-bold text-atd">
+                    {{ participacion.totalDocentes }}
+                  </div>
+                </div>
+
+                <div class="col-4">
+                  <div class="text-caption text-grey-7">
+                    Votaron
+                  </div>
+                  <div class="text-h5 text-weight-bold text-positive">
+                    {{ participacion.totalVotaron }}
+                  </div>
+                </div>
+
+                <div class="col-4">
+                  <div class="text-caption text-grey-7">
+                    Pendientes
+                  </div>
+                  <div class="text-h5 text-weight-bold text-atd">
+                    {{ participacion.faltanVotar }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="row items-center q-mt-md">
+                <div class="col text-caption text-grey-7">
+                  Porcentaje de participación
+                </div>
+
+                <div class="col-auto text-body2 text-weight-bold text-atd">
+                  {{ participacion.porcentajeParticipacion }}%
+                </div>
+              </div>
+
+              <q-linear-progress :value="participacion.porcentajeParticipacion / 100" color="blue-5"
+                track-color="grey-3" rounded size="9px" class="q-mt-xs" />
+            </template>
+
+            <div v-else class="text-body2 text-grey-7">
+              No se pudo obtener la información de participación.
+            </div>
+          </q-card>
+
+          <!-- Votación general -->
+          <q-card class="voto-card q-pa-md q-mb-lg">
+            <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
+              <q-icon name="ballot" size="20px" class="q-mr-xs" />
+              Votación general
+            </div>
+
+            <template v-if="votacionSeleccionada.estado === 'votacion'">
+
+              <template v-if="esDocente">
+                <div v-if="miVoto" class="q-pa-md bg-green-1 rounded-borders">
+                  <div class="row items-center">
+                    <q-icon name="check_circle" color="positive" size="24px" class="q-mr-sm" />
+
+                    <div class="col">
+                      <div class="text-weight-bold text-positive">
+                        Tu voto ya fue registrado.
+                      </div>
+
+                      <div class="text-body2 text-grey-8">
+                        Emitiste tu voto el
+                        {{ formatearFecha(miVoto.fechaVoto) }}.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <template v-else>
+                  <div class="text-body2 text-grey-7 q-mb-md">
+                    Seleccioná una opción. Una vez confirmado, el voto no
+                    podrá modificarse.
+                  </div>
+
+                  <div class="row q-col-gutter-md">
+                    <div v-for="op in opcionesVoto" :key="op.valor" class="col-12 col-sm-4">
+                      <div class="voto-option" :class="[
+                        op.valor,
+                        { selected: votoSeleccionado === op.valor }
+                      ]" @click="votoSeleccionado = op.valor">
+                        <q-icon :name="op.icon" size="36px" :color="op.color" class="q-mb-xs" />
+
+                        <div class="text-body2 text-weight-bold text-atd">
+                          {{ op.label }}
+                        </div>
+
+                        <q-icon v-if="votoSeleccionado === op.valor" name="check_circle" color="primary" size="18px"
+                          class="q-mt-xs" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="row justify-end q-mt-lg">
+                    <q-btn color="primary" icon="how_to_vote" label="Confirmar voto"
+                      :disable="!votoSeleccionado || enviandoVoto" :loading="enviandoVoto" @click="confirmarVoto" />
+                  </div>
+                </template>
+              </template>
+
+              <div v-else class="text-body2 text-grey-7">
+                La votación está abierta. Solamente los docentes activos
+                de la institución pueden emitir su voto.
+              </div>
+            </template>
+
+            <div v-else-if="votacionSeleccionada.estado === 'finalizada'" class="text-body2 text-grey-7">
+              Esta votación ya finalizó. Podés consultar los resultados
+              a continuación.
+            </div>
+
+            <div v-else class="text-body2 text-grey-7">
+              La votación general todavía no está habilitada.
+            </div>
+          </q-card>
+
+          <!-- Resultados: solamente finalizada -->
+          <q-card v-if="votacionSeleccionada.estado === 'finalizada'" class="result-card q-pa-md">
+            <div class="row items-center q-mb-md">
+              <div class="col text-subtitle1 text-weight-bold text-atd">
+                <q-icon name="bar_chart" size="20px" class="q-mr-xs" />
+                Resultados finales
+              </div>
+
+              <q-badge color="positive" label="Votación finalizada" />
+            </div>
+
+            <div v-if="cargandoResultados" class="flex flex-center q-pa-md">
+              <q-spinner-dots color="primary" size="32px" />
+            </div>
+
+            <template v-else-if="resultados.length">
+              <div v-for="resultado in resultados" :key="resultado.valor" class="q-mb-md">
+                <div class="row items-center q-mb-xs">
+                  <q-icon :name="resultado.icon" :color="resultado.color" size="18px" class="q-mr-xs" />
+
+                  <div class="col text-body2 text-atd">
+                    {{ resultado.label }}
+                  </div>
+
+                  <div class="col-auto text-body2 text-weight-bold text-atd">
+                    {{ resultado.cantidad }}
+                  </div>
+
+                  <div class="col-auto text-caption text-grey-7 q-ml-sm pct-col">
+                    {{ resultado.porcentaje }}%
+                  </div>
+                </div>
+
+                <q-linear-progress :value="resultado.porcentaje / 100" :color="resultado.color" track-color="grey-3"
+                  rounded size="8px" />
               </div>
 
               <q-separator class="q-my-md" />
 
               <div class="row items-center">
-                <div class="col text-caption text-grey-7">Participación</div>
-                <div class="col-auto text-caption text-grey-8 text-weight-bold">
-                  {{ totalVotos }} / {{ totalHabilitados }} ({{ participacion }}%)
+                <div class="col text-caption text-grey-7">
+                  Total de votos emitidos
+                </div>
+
+                <div class="col-auto text-body2 text-weight-bold text-atd">
+                  {{ totalVotos }}
                 </div>
               </div>
-              <q-linear-progress
-                :value="participacion / 100"
-                color="blue-5"
-                track-color="grey-3"
-                rounded
-                size="6px"
-                class="q-mt-xs"
-              />
-            </q-card>
+            </template>
 
-            <!-- Votos emitidos -->
-            <q-card class="votantes-card q-pa-md q-mt-lg">
-              <div class="text-subtitle1 text-weight-bold text-atd q-mb-sm">
-                <q-icon name="groups" size="20px" class="q-mr-xs" />
-                Votos emitidos
-              </div>
+            <div v-else class="text-body2 text-grey-7">
+              No hay resultados disponibles.
+            </div>
+          </q-card>
 
-              <div v-if="documentoSeleccionado.votos.length" class="votantes-list scroll">
-                <div
-                  v-for="v in documentoSeleccionado.votos"
-                  :key="v.usuarioId"
-                  class="votante-row row no-wrap items-center q-px-sm q-py-xs"
-                >
-                  <q-avatar size="26px" color="blue-1" text-color="primary" class="q-mr-sm">
-                    <q-icon name="person" size="15px" />
-                  </q-avatar>
-                  <div class="col text-body2 text-atd ellipsis">
-                    {{ v.nombre }}
-                    <span v-if="v.usuarioId === usuarioActual.id" class="text-caption text-primary">
-                      (vos)
-                    </span>
-                  </div>
-                  <q-badge
-                    :color="badgeDe(v.voto).color"
-                    :text-color="badgeDe(v.voto).textColor"
-                  >
-                    {{ labelDe(v.voto) }}
-                  </q-badge>
-                </div>
-              </div>
-
-              <div v-else class="text-caption text-grey-7">
-                Aún no hay votos registrados.
-              </div>
-            </q-card>
-          </div>
-        </div>
+        </template>
       </template>
-
-      <!-- Sin documentos -->
-      <div v-else class="text-center q-pa-xl text-grey-7">
-        <q-icon name="how_to_vote" size="64px" color="grey-4" class="q-mb-md" />
-        <div class="text-body1">No hay documentos en votación.</div>
-      </div>
     </div>
 
-    <!-- Visor de documento -->
-    <q-dialog v-model="visorVisible" maximized transition-show="slide-up" transition-hide="slide-down">
+    <!-- Visor PDF -->
+    <q-dialog v-model="visorVisible" maximized transition-show="slide-up" transition-hide="slide-down"
+      @hide="cerrarVisor">
       <q-card class="column" style="height: 100vh">
         <q-card-section class="row items-center q-pa-md bg-atd text-white">
-          <q-icon name="description" size="24px" class="q-mr-sm" />
+          <q-icon name="picture_as_pdf" size="24px" class="q-mr-sm" />
+
           <div class="text-subtitle1 text-weight-bold ellipsis">
-            {{ documentoSeleccionado?.titulo }}
+            {{ documentoActual?.nombreOriginal }}
           </div>
+
           <q-space />
+
           <q-btn flat round icon="close" v-close-popup>
             <q-tooltip>Cerrar</q-tooltip>
           </q-btn>
         </q-card-section>
 
         <div class="visor-body">
-          <div class="pdf-container">
-            <iframe
-              v-if="documentoSeleccionado?.url"
-              :src="documentoSeleccionado.url"
-              class="pdf-frame"
-              title="Visor de documento"
-            />
-            <div
-              v-else-if="documentoSeleccionado?.contenido"
-              class="full-height scroll q-pa-lg bg-white texto-doc"
-            >
-              {{ documentoSeleccionado.contenido }}
-            </div>
-            <div v-else class="full-height flex flex-center column text-grey-7 q-pa-lg">
-              <q-icon name="insert_drive_file" size="64px" color="grey-4" class="q-mb-md" />
-              <div class="text-body2">Este documento no tiene vista previa.</div>
-            </div>
+          <iframe v-if="pdfUrl" :src="pdfUrl" class="pdf-frame" title="Documento de mesa" />
+
+          <div v-else class="full-width flex flex-center text-grey-7">
+            No se pudo cargar el documento.
+          </div>
+        </div>
+      </q-card>
+    </q-dialog>
+
+    <!-- Visor de materiales relacionados -->
+    <q-dialog v-model="visorMaterialVisible" maximized transition-show="slide-up" transition-hide="slide-down"
+      @hide="cerrarVisorMaterial">
+      <q-card class="column" style="height: 100vh">
+        <q-card-section class="row items-center q-pa-md bg-atd text-white">
+          <q-icon :name="iconoMaterial(materialActual?.tipoArchivo)" size="24px" class="q-mr-sm" />
+
+          <div class="text-subtitle1 text-weight-bold ellipsis">
+            {{ materialActual?.titulo }}
+          </div>
+
+          <q-space />
+
+          <q-btn flat round icon="close" v-close-popup>
+            <q-tooltip>Cerrar</q-tooltip>
+          </q-btn>
+        </q-card-section>
+
+        <div class="visor-body">
+          <iframe v-if="materialActual?.tipoArchivo === 'PDF' && materialUrl" :src="materialUrl" class="pdf-frame"
+            title="Material relacionado" />
+
+          <div v-else-if="materialActual?.tipoArchivo === 'Imagen' && materialUrl"
+            class="full-width flex flex-center q-pa-md">
+            <img :src="materialUrl" :alt="materialActual?.titulo"
+              style="max-width: 100%; max-height: 100%; object-fit: contain" />
           </div>
         </div>
       </q-card>
@@ -265,312 +597,933 @@
 </template>
 
 <script setup>
-  import { ref, computed, watch, onMounted } from 'vue';
-  import { useQuasar } from 'quasar';
-  import { useRoute, useRouter } from 'vue-router';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
-  const $q = useQuasar();
-  const route = useRoute();
-  const router = useRouter();
+import api from '../../services/api';
+import { useAuthStore } from '../../stores/auth';
 
-  const subtitulo =
-    'Votá los documentos propuestos por la positiva, por la negativa o mediante ' +
-    'abstención. Los resultados se actualizan a medida que se registran los votos.';
+const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
 
-  // === Usuario actual (reemplazar por store/auth) ===
-  const usuarioActual = { id: 1, nombre: 'Nicolás Barone' };
+// --------------------------------------------------
+// ESTADO
+// --------------------------------------------------
 
-  const usuarios = ref([
-    { id: 1, nombre: 'Nicolás Barone' },
-    { id: 2, nombre: 'Laura Giménez' },
-    { id: 3, nombre: 'Martín Sosa' },
-    { id: 4, nombre: 'Carla Méndez' },
-    { id: 5, nombre: 'Diego Fernández' },
-    { id: 6, nombre: 'Sofía Ramírez' },
-    { id: 7, nombre: 'Javier Torres' },
-    { id: 8, nombre: 'Paula Ríos' },
-  ]);
+const votaciones = ref([]);
+const votacionSeleccionada = ref(null);
 
-  // === Documentos en votación (mock — reemplazar por GET /api/votaciones) ===
-  const documentos = ref([
-    {
-      id: 1,
-      titulo: 'Documento Base ATD 2025',
-      descripcion: 'Marco general y puntos de partida para el debate de la Asamblea.',
-      tipo: 'PDF',
-      fecha: 'Mar 2025',
-      estado: 'En votación',
-      icono: 'picture_as_pdf',
-      url: '/documentos/documento-base-atd.pdf',
-      contenido: '',
-      votos: [
-        { usuarioId: 2, nombre: 'Laura Giménez', voto: 'positiva' },
-        { usuarioId: 3, nombre: 'Martín Sosa', voto: 'negativa' },
-        { usuarioId: 4, nombre: 'Carla Méndez', voto: 'abstencion' },
-        { usuarioId: 5, nombre: 'Diego Fernández', voto: 'positiva' },
-        { usuarioId: 6, nombre: 'Sofía Ramírez', voto: 'positiva' },
-      ],
-    },
-    {
-      id: 2,
-      titulo: 'Propuesta Salarial 2025',
-      descripcion: 'Detalle de la propuesta de mejora salarial para el sector docente.',
-      tipo: 'PDF',
-      fecha: 'Mar 2025',
-      estado: 'En votación',
-      icono: 'picture_as_pdf',
-      url: '/documentos/propuesta-salarial.pdf',
-      contenido: '',
-      votos: [
-        { usuarioId: 2, nombre: 'Laura Giménez', voto: 'positiva' },
-        { usuarioId: 3, nombre: 'Martín Sosa', voto: 'positiva' },
-        { usuarioId: 4, nombre: 'Carla Méndez', voto: 'negativa' },
-        { usuarioId: 7, nombre: 'Javier Torres', voto: 'abstencion' },
-      ],
-    },
-  ]);
+const mesas = ref([]);
+const participacion = ref(null);
+const resultados = ref([]);
+const misVotos = ref([]);
 
-  // === Opciones de voto ===
-  const opcionesVoto = [
-    {
-      valor: 'positiva',
-      label: 'Por la positiva',
-      icon: 'thumb_up',
-      color: 'positive',
-      badgeColor: 'green-2',
-      badgeTextColor: 'green-9',
-    },
-    {
-      valor: 'negativa',
-      label: 'Por la negativa',
-      icon: 'thumb_down',
-      color: 'negative',
-      badgeColor: 'red-2',
-      badgeTextColor: 'red-9',
-    },
-    {
-      valor: 'abstencion',
-      label: 'Abstención',
-      icon: 'remove_circle_outline',
-      color: 'grey-7',
-      badgeColor: 'grey-3',
-      badgeTextColor: 'grey-8',
-    },
-  ];
+const cargando = ref(false);
+const cargandoMesas = ref(false);
+const cargandoParticipacion = ref(false);
+const cargandoResultados = ref(false);
+const enviandoVoto = ref(false);
 
-  const opcionDe = (valor) => opcionesVoto.find((o) => o.valor === valor);
-  const labelDe = (valor) => opcionDe(valor)?.label ?? valor;
-  const badgeDe = (valor) => {
-    const op = opcionDe(valor);
-    return {
-      color: op?.badgeColor ?? 'grey-3',
-      textColor: op?.badgeTextColor ?? 'grey-8',
-    };
+const descargandoMesa = ref(null);
+const archivosPDF = ref({});
+const subiendoMesa = ref(null);
+
+const votoSeleccionado = ref(null);
+
+const mensaje = ref(null);
+
+const visorVisible = ref(false);
+const documentoActual = ref(null);
+const pdfUrl = ref(null);
+
+// Visor de materiales relacionados
+const visorMaterialVisible = ref(false);
+const materialActual = ref(null);
+const materialUrl = ref(null);
+
+const cargandoMaterial = ref(null);
+const descargandoMaterial = ref(null);
+
+// --------------------------------------------------
+// USUARIO
+
+function obtenerIdUsuarioActual() {
+  return String(
+    usuarioActual.value._id ||
+    usuarioActual.value.id ||
+    ''
+  );
+}
+
+function esIntegranteMesa(mesa) {
+  const idUsuario = obtenerIdUsuarioActual();
+
+  if (!idUsuario || !mesa?.integrantes?.length) {
+    return false;
+  }
+
+  return mesa.integrantes.some(integrante => {
+    const idIntegrante =
+      typeof integrante === 'string'
+        ? integrante
+        : integrante?._id || integrante?.id;
+
+    return String(idIntegrante) === idUsuario;
+  });
+}
+// --------------------------------------------------
+
+const usuarioActual = computed(() => authStore.usuario || {});
+
+const rolUsuario = computed(() => {
+  return usuarioActual.value.rol || authStore.rol || '';
+});
+
+const esDocente = computed(() => rolUsuario.value === 'docente');
+
+// --------------------------------------------------
+// OPCIONES DE VOTO
+// --------------------------------------------------
+
+const opcionesVoto = [
+  {
+    valor: 'favor',
+    label: 'Favor',
+    icon: 'thumb_up',
+    color: 'positive',
+    badgeColor: 'green-2',
+    badgeTextColor: 'green-9'
+  },
+  {
+    valor: 'contra',
+    label: 'Contra',
+    icon: 'thumb_down',
+    color: 'negative',
+    badgeColor: 'red-2',
+    badgeTextColor: 'red-9'
+  },
+  {
+    valor: 'abstencion',
+    label: 'Abstención',
+    icon: 'remove_circle_outline',
+    color: 'grey-7',
+    badgeColor: 'grey-3',
+    badgeTextColor: 'grey-8'
+  }
+];
+
+// --------------------------------------------------
+// DATOS DERIVADOS
+// --------------------------------------------------
+
+const materiales = computed(() => {
+  return votacionSeleccionada.value?.materiales || [];
+});
+
+const puntos = computed(() => {
+  return votacionSeleccionada.value?.puntos || [];
+});
+
+const miVoto = computed(() => {
+  if (!votacionSeleccionada.value) return null;
+
+  const idVotacion = String(votacionSeleccionada.value._id);
+
+  return misVotos.value.find(voto => {
+    const id = voto.votacionIdFK?._id || voto.votacionIdFK;
+
+    return String(id) === idVotacion;
+  }) || null;
+});
+
+const totalVotos = computed(() => {
+  return resultados.value.reduce(
+    (total, resultado) => total + resultado.cantidad,
+    0
+  );
+});
+
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
+
+function mostrarMensaje(texto, tipo = 'error') {
+  mensaje.value = { texto, tipo };
+}
+
+function normalizarLista(data, propiedad) {
+  if (Array.isArray(data)) return data;
+
+  if (Array.isArray(data?.[propiedad])) {
+    return data[propiedad];
+  }
+
+  return [];
+}
+
+function normalizarEstado(estado) {
+  const estados = {
+    preparacion: 'En preparación',
+    trabajo_mesas: 'Trabajo de mesas',
+    votacion: 'Votación abierta',
+    finalizada: 'Finalizada'
   };
 
-  // === Estado de selección ===
-  const documentoSeleccionado = ref(null);
-  const votoSeleccionado = ref(null);
-  const visorVisible = ref(false);
+  return estados[estado] || estado || 'Sin estado';
+}
 
-  // === Computados ===
-  const totalVotos = computed(() => documentoSeleccionado.value?.votos.length ?? 0);
-  const totalHabilitados = computed(() => usuarios.value.length);
-  const participacion = computed(() =>
-    totalHabilitados.value
-      ? Math.round((totalVotos.value / totalHabilitados.value) * 100)
-      : 0,
+function estadoColor(estado) {
+  const colores = {
+    preparacion: 'grey-7',
+    trabajo_mesas: 'orange-8',
+    votacion: 'positive',
+    finalizada: 'blue-8'
+  };
+
+  return colores[estado] || 'grey-7';
+}
+
+function formatearFecha(fecha) {
+  if (!fecha) return 'No especificada';
+
+  const valor = new Date(fecha);
+
+  if (Number.isNaN(valor.getTime())) {
+    return 'No especificada';
+  }
+
+  return valor.toLocaleString('es-UY', {
+    dateStyle: 'short',
+    timeStyle: 'short'
+  });
+}
+
+function iconoMaterial(tipo) {
+  const iconos = {
+    PDF: 'picture_as_pdf',
+    Word: 'description',
+    Excel: 'table_chart',
+    Imagen: 'image'
+  };
+
+  return iconos[tipo] || 'description';
+}
+
+function nombreUsuario(usuario) {
+  if (!usuario) return 'Usuario';
+
+  return [usuario.nombre, usuario.apellido]
+    .filter(Boolean)
+    .join(' ') || 'Usuario';
+}
+
+function nombrePunto(idPunto) {
+  const punto = puntos.value.find(
+    p => String(p._id) === String(idPunto)
   );
 
-  const miVoto = computed(() => {
-    const doc = documentoSeleccionado.value;
-    if (!doc) return null;
-    return doc.votos.find((v) => v.usuarioId === usuarioActual.id) ?? null;
-  });
+  return punto?.texto || 'Punto no disponible';
+}
 
-  const puedeConfirmar = computed(
-    () => !!votoSeleccionado.value && votoSeleccionado.value !== miVoto.value?.voto,
-  );
+// --------------------------------------------------
+// CARGAR VOTACIONES
+// --------------------------------------------------
 
-  const resultados = computed(() => {
-    const doc = documentoSeleccionado.value;
-    return opcionesVoto.map((op) => {
-      const count = doc ? doc.votos.filter((v) => v.voto === op.valor).length : 0;
-      const porcentaje = totalVotos.value
-        ? Math.round((count / totalVotos.value) * 100)
-        : 0;
-      return { ...op, count, porcentaje };
-    });
-  });
+async function cargarVotaciones() {
+  cargando.value = true;
+  mensaje.value = null;
 
-  const badgesDoc = computed(() => {
-    const doc = documentoSeleccionado.value;
-    if (!doc) return [];
-    return [
-      { label: doc.tipo, color: 'blue-1', textColor: 'primary' },
-      { label: doc.fecha, color: 'grey-3', textColor: 'grey-8' },
-      { label: doc.estado, color: 'amber-2', textColor: 'amber-9' },
-    ].filter((b) => !!b.label);
-  });
+  try {
+    const { data } = await api.get('/votaciones');
 
-  // === Sincronización con la URL (?documentoId=) ===
-  onMounted(() => {
-    const id = route.query.documentoId;
-    const doc =
-      documentos.value.find((d) => String(d.id) === String(id)) ||
-      documentos.value[0] ||
-      null;
-    documentoSeleccionado.value = doc;
-  });
+    const lista = normalizarLista(data, 'votaciones');
 
-  watch(documentoSeleccionado, (doc) => {
-    if (!doc) return;
-    if (String(route.query.documentoId) !== String(doc.id)) {
-      router.replace({ query: { ...route.query, documentoId: doc.id } });
-    }
-    votoSeleccionado.value = miVoto.value?.voto ?? null;
-  });
+    votaciones.value = lista.map(votacion => ({
+      ...votacion,
+      estadoLabel: normalizarEstado(votacion.estado)
+    }));
 
-  watch(
-    () => route.query.documentoId,
-    (id) => {
-      if (!id) return;
-      if (String(documentoSeleccionado.value?.id) === String(id)) return;
-      const doc = documentos.value.find((d) => String(d.id) === String(id));
-      if (doc) documentoSeleccionado.value = doc;
-    },
-  );
-
-  // === Acciones ===
-  function confirmarVoto() {
-    const doc = documentoSeleccionado.value;
-    const voto = votoSeleccionado.value;
-    if (!doc || !voto) return;
-
-    const existente = doc.votos.find((v) => v.usuarioId === usuarioActual.id);
-
-    // 🔌 Reemplazar por POST /api/votaciones { documentoId, usuarioId, voto }
-    if (existente) {
-      existente.voto = voto;
-    } else {
-      doc.votos.push({
-        usuarioId: usuarioActual.id,
-        nombre: usuarioActual.nombre,
-        voto,
-      });
+    if (!votaciones.value.length) {
+      votacionSeleccionada.value = null;
+      return;
     }
 
-    $q.notify({
-      type: 'positive',
-      message: existente ? 'Voto actualizado' : 'Voto registrado',
-      caption: `Tu voto: ${labelDe(voto)}`,
+    const idUrl = route.query.votacionId;
+
+    const seleccionada = votaciones.value.find(
+      v => String(v._id) === String(idUrl)
+    );
+
+    votacionSeleccionada.value =
+      seleccionada || votaciones.value[0];
+
+    await seleccionarVotacion(votacionSeleccionada.value);
+
+  } catch (error) {
+    console.error('Error al cargar votaciones:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudieron cargar las votaciones.'
+    );
+
+  } finally {
+    cargando.value = false;
+  }
+}
+
+// --------------------------------------------------
+// SELECCIONAR VOTACIÓN
+// --------------------------------------------------
+
+async function seleccionarVotacion(votacion) {
+  if (!votacion) return;
+
+  // Evitar conservar datos de la votación anterior
+  mesas.value = [];
+  participacion.value = null;
+  resultados.value = [];
+  votoSeleccionado.value = null;
+
+  // Sincronizar URL
+  if (String(route.query.votacionId) !== String(votacion._id)) {
+    router.replace({
+      query: {
+        ...route.query,
+        votacionId: votacion._id
+      }
     });
   }
+
+  await Promise.all([
+    cargarDetalleVotacion(votacion._id),
+    cargarMesas(),
+    cargarParticipacion(),
+    cargarMisVotos()
+  ]);
+
+  if (votacion.estado === 'finalizada') {
+    await cargarResultados();
+  }
+}
+
+// --------------------------------------------------
+// DETALLE DE VOTACIÓN
+// --------------------------------------------------
+
+async function cargarDetalleVotacion(id) {
+  try {
+    const { data } = await api.get(`/votaciones/${id}`);
+
+    const votacion = data.votacion || data;
+
+    votacion.estadoLabel = normalizarEstado(votacion.estado);
+
+    votacionSeleccionada.value = votacion;
+
+  } catch (error) {
+    console.error('Error al obtener votación:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudo obtener el detalle de la votación.'
+    );
+  }
+}
+
+// --------------------------------------------------
+// CARGAR MESAS
+// --------------------------------------------------
+
+async function cargarMesas() {
+  const id = votacionSeleccionada.value?._id;
+
+  if (!id) return;
+
+  cargandoMesas.value = true;
+
+  try {
+    const { data } = await api.get(`/mesas/votacion/${id}`);
+
+    mesas.value = normalizarLista(data, 'mesas');
+
+  } catch (error) {
+    console.error('Error al cargar mesas:', error);
+
+    mesas.value = [];
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudieron cargar las mesas.'
+    );
+
+  } finally {
+    cargandoMesas.value = false;
+  }
+}
+
+// --------------------------------------------------
+// CARGAR PARTICIPACIÓN
+// --------------------------------------------------
+
+async function cargarParticipacion() {
+  const id = votacionSeleccionada.value?._id;
+
+  if (!id) return;
+
+  cargandoParticipacion.value = true;
+
+  try {
+    const { data } = await api.get(
+      `/votos/votacion/${id}/participacion`
+    );
+
+    participacion.value = data.participacion || null;
+
+  } catch (error) {
+    console.error('Error al cargar participación:', error);
+
+    participacion.value = null;
+
+  } finally {
+    cargandoParticipacion.value = false;
+  }
+}
+
+// --------------------------------------------------
+// CARGAR MIS VOTOS
+// --------------------------------------------------
+
+async function cargarMisVotos() {
+  try {
+    const { data } = await api.get('/votos/mis-votos');
+
+    misVotos.value = normalizarLista(data, 'votos');
+
+  } catch (error) {
+    console.error('Error al cargar mis votos:', error);
+
+    misVotos.value = [];
+  }
+}
+
+// --------------------------------------------------
+// CARGAR RESULTADOS FINALES
+// --------------------------------------------------
+
+async function cargarResultados() {
+  const id = votacionSeleccionada.value?._id;
+
+  if (!id) return;
+
+  if (votacionSeleccionada.value.estado !== 'finalizada') {
+    resultados.value = [];
+    return;
+  }
+
+  cargandoResultados.value = true;
+
+  try {
+    const { data } = await api.get(
+      `/votaciones/${id}/resultados`
+    );
+
+    const fuente = data.resultados || data;
+
+    resultados.value = opcionesVoto.map(op => {
+      const resultado = fuente[op.valor];
+
+      let cantidad = 0;
+      let porcentaje = 0;
+
+      if (typeof resultado === 'number') {
+        cantidad = resultado;
+      } else if (resultado && typeof resultado === 'object') {
+        cantidad = Number(
+          resultado.cantidad ??
+          resultado.total ??
+          resultado.votos ??
+          0
+        );
+
+        porcentaje = Number(resultado.porcentaje ?? 0);
+      }
+
+      if (!porcentaje && data.totalVotos > 0) {
+        porcentaje = Number(
+          ((cantidad / data.totalVotos) * 100).toFixed(2)
+        );
+      }
+
+      return {
+        ...op,
+        cantidad,
+        porcentaje
+      };
+    });
+
+  } catch (error) {
+    console.error('Error al cargar resultados:', error);
+
+    resultados.value = [];
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudieron obtener los resultados finales.'
+    );
+
+  } finally {
+    cargandoResultados.value = false;
+  }
+}
+
+// --------------------------------------------------
+// CONFIRMAR VOTO
+// --------------------------------------------------
+
+async function confirmarVoto() {
+  const votacion = votacionSeleccionada.value;
+
+  if (!votacion || !votoSeleccionado.value || enviandoVoto.value) {
+    return;
+  }
+
+  if (!esDocente.value) {
+    mostrarMensaje(
+      'Solamente los docentes pueden participar.',
+      'error'
+    );
+    return;
+  }
+
+  if (miVoto.value) {
+    mostrarMensaje(
+      'Ya registraste tu voto en esta votación.',
+      'error'
+    );
+    return;
+  }
+
+  const opcion = opcionesVoto.find(
+    op => op.valor === votoSeleccionado.value
+  );
+
+  if (!opcion) return;
+
+  if (!window.confirm(
+    `¿Confirmás tu voto por "${opcion.label}"? Esta acción no se puede deshacer.`
+  )) {
+    return;
+  }
+
+  enviandoVoto.value = true;
+
+  try {
+    await api.post(
+      `/votos/votacion/${votacion._id}`,
+      {
+        opcionId: votoSeleccionado.value
+      }
+    );
+
+    mostrarMensaje(
+      'Tu voto fue registrado correctamente.',
+      'success'
+    );
+
+    votoSeleccionado.value = null;
+
+    await Promise.all([
+      cargarMisVotos(),
+      cargarParticipacion()
+    ]);
+
+  } catch (error) {
+    console.error('Error al registrar voto:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudo registrar el voto.'
+    );
+
+  } finally {
+    enviandoVoto.value = false;
+  }
+}
+
+// --------------------------------------------------
+// DESCARGAR Y VISUALIZAR PDF DE MESA
+
+async function subirPDFMesa(mesa) {
+  const archivo = archivosPDF.value[mesa._id];
+
+  if (!archivo) {
+    mostrarMensaje('Seleccioná un archivo PDF.');
+    return;
+  }
+
+  if (archivo.type !== 'application/pdf') {
+    mostrarMensaje('El archivo seleccionado debe ser un PDF.');
+    return;
+  }
+
+  if (archivo.size > 10 * 1024 * 1024) {
+    mostrarMensaje('El PDF no puede superar los 10 MB.');
+    return;
+  }
+
+  if (!esIntegranteMesa(mesa)) {
+    mostrarMensaje('No estás asignado a esta mesa.');
+    return;
+  }
+
+  if (mesa.pdfBloqueado) {
+    mostrarMensaje(
+      'El documento está bloqueado. Solicitá al administrador que habilite una corrección.'
+    );
+    return;
+  }
+
+  const datos = new FormData();
+  datos.append('archivo', archivo);
+
+  subiendoMesa.value = mesa._id;
+
+  try {
+    await api.post(
+      `/mesas/${mesa._id}/documento`,
+      datos
+    );
+
+    delete archivosPDF.value[mesa._id];
+
+    mostrarMensaje(
+      'El documento PDF fue entregado correctamente.',
+      'success'
+    );
+
+    await cargarMesas();
+
+  } catch (error) {
+    console.error('Error al subir PDF:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudo entregar el documento PDF.'
+    );
+
+  } finally {
+    subiendoMesa.value = null;
+  }
+}
+
+function mostrarErrorArchivo() {
+  mostrarMensaje(
+    'El archivo no es válido o supera el límite permitido de 10 MB.'
+  );
+}
+// --------------------------------------------------
+
+async function abrirDocumentoMesa(mesa) {
+  if (!mesa.documentoPDF) return;
+
+  descargandoMesa.value = mesa._id;
+
+  try {
+    const { data } = await api.get(
+      `/mesas/${mesa._id}/documento`,
+      {
+        responseType: 'blob'
+      }
+    );
+
+    if (pdfUrl.value) {
+      URL.revokeObjectURL(pdfUrl.value);
+    }
+
+    const archivo = new Blob([data], {
+      type: 'application/pdf'
+    });
+
+    pdfUrl.value = URL.createObjectURL(archivo);
+
+    documentoActual.value = mesa.documentoPDF;
+
+    visorVisible.value = true;
+
+  } catch (error) {
+    console.error('Error al descargar PDF:', error);
+
+    mostrarMensaje(
+      'No se pudo abrir el documento de la mesa.'
+    );
+
+  } finally {
+    descargandoMesa.value = null;
+  }
+}
+
+function cerrarVisor() {
+  if (pdfUrl.value) {
+    URL.revokeObjectURL(pdfUrl.value);
+    pdfUrl.value = null;
+  }
+
+  documentoActual.value = null;
+}
+
+
+// --------------------------------------------------
+// MATERIALES RELACIONADOS: VISUALIZAR Y DESCARGAR
+// --------------------------------------------------
+
+function obtenerMimeMaterial(material) {
+  const tipos = {
+    PDF: 'application/pdf',
+    Word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    Excel: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    Imagen: 'image/jpeg'
+  };
+
+  return tipos[material.tipoArchivo] || 'application/octet-stream';
+}
+
+function obtenerNombreArchivo(material) {
+  const extensiones = {
+    PDF: '.pdf',
+    Word: '.docx',
+    Excel: '.xlsx',
+    Imagen: '.jpg'
+  };
+
+  const titulo = (material.titulo || 'material')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .trim();
+
+  return `${titulo}${extensiones[material.tipoArchivo] || ''}`;
+}
+
+async function obtenerArchivoMaterial(material) {
+  const { data } = await api.get(
+    `/materiales/${material._id}/descargar`,
+    {
+      responseType: 'blob'
+    }
+  );
+
+  return new Blob([data], {
+    type: data.type || obtenerMimeMaterial(material)
+  });
+}
+
+async function visualizarMaterial(material) {
+  if (!material?._id) return;
+
+  if (!['PDF', 'Imagen'].includes(material.tipoArchivo)) {
+    mostrarMensaje(
+      'La vista previa integrada está disponible para PDF e imágenes. Podés descargar este archivo para abrirlo.',
+      'error'
+    );
+    return;
+  }
+
+  cargandoMaterial.value = material._id;
+
+  try {
+    const archivo = await obtenerArchivoMaterial(material);
+
+    if (materialUrl.value) {
+      URL.revokeObjectURL(materialUrl.value);
+    }
+
+    materialUrl.value = URL.createObjectURL(archivo);
+    materialActual.value = material;
+    visorMaterialVisible.value = true;
+
+  } catch (error) {
+    console.error('Error al visualizar material:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudo visualizar el material.'
+    );
+
+  } finally {
+    cargandoMaterial.value = null;
+  }
+}
+
+async function descargarMaterial(material) {
+  if (!material?._id) return;
+
+  descargandoMaterial.value = material._id;
+
+  try {
+    const archivo = await obtenerArchivoMaterial(material);
+    const url = URL.createObjectURL(archivo);
+
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = obtenerNombreArchivo(material);
+
+    document.body.appendChild(enlace);
+    enlace.click();
+    document.body.removeChild(enlace);
+
+    URL.revokeObjectURL(url);
+
+  } catch (error) {
+    console.error('Error al descargar material:', error);
+
+    mostrarMensaje(
+      error.response?.data?.mensaje ||
+      'No se pudo descargar el material.'
+    );
+
+  } finally {
+    descargandoMaterial.value = null;
+  }
+}
+
+function cerrarVisorMaterial() {
+  if (materialUrl.value) {
+    URL.revokeObjectURL(materialUrl.value);
+    materialUrl.value = null;
+  }
+
+  materialActual.value = null;
+}
+
+
+// --------------------------------------------------
+// ACTUALIZAR PANTALLA
+// --------------------------------------------------
+
+async function cargarDatos() {
+  await cargarVotaciones();
+}
+
+// --------------------------------------------------
+// CICLO DE VIDA
+// --------------------------------------------------
+
+watch(
+  () => votacionSeleccionada.value?.estado,
+  async (estado, anterior) => {
+    if (
+      estado === 'finalizada' &&
+      anterior !== 'finalizada'
+    ) {
+      await cargarResultados();
+    }
+  }
+);
+
+onMounted(() => {
+  cargarVotaciones();
+});
+
+onBeforeUnmount(() => {
+  cerrarVisor();
+  cerrarVisorMaterial();
+});
 </script>
 
 <style scoped>
-  .text-atd {
-    color: #101d3d;
-  }
+.text-atd {
+  color: #101d3d;
+}
 
-  .bg-atd {
-    background-color: #101d3d;
-  }
+.bg-atd {
+  background-color: #101d3d;
+}
 
-  .page-container {
-    max-width: 1280px;
-    margin: 0 auto;
-  }
+.page-container {
+  max-width: 1280px;
+  margin: 0 auto;
+}
 
-  /* Tarjetas */
-  .info-card,
-  .voto-card,
-  .result-card,
-  .votantes-card {
-    border-radius: 12px;
-    border: 1px solid #e3e8f0;
-    box-shadow: none;
-  }
+/* Tarjetas */
+.info-card,
+.voto-card,
+.result-card {
+  border-radius: 12px;
+  border: 1px solid #e3e8f0;
+  box-shadow: none;
+}
 
-  /* Opciones de voto */
+/* Materiales */
+.material-row {
+  border: 1px solid #e3e8f0;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+
+/* Opciones de voto */
+.voto-option {
+  border: 2px solid #e3e8f0;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  padding: 20px 8px;
+  text-align: center;
+  height: 100%;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.voto-option:hover {
+  border-color: #c5d5ea;
+  transform: translateY(-1px);
+}
+
+.voto-option.favor.selected {
+  border-color: #2e7d32;
+  background: #e8f5e9;
+}
+
+.voto-option.contra.selected {
+  border-color: #c62828;
+  background: #ffebee;
+}
+
+.voto-option.abstencion.selected {
+  border-color: #616161;
+  background: #f5f5f5;
+}
+
+.pct-col {
+  min-width: 48px;
+  text-align: right;
+}
+
+/* Visor PDF */
+.visor-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  background: #f5f5f5;
+}
+
+.pdf-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #fff;
+}
+
+@media (max-width: 599px) {
   .voto-option {
-    border: 2px solid #e3e8f0;
-    border-radius: 12px;
-    background: #fff;
-    cursor: pointer;
-    padding: 16px 8px;
-    text-align: center;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    user-select: none;
-    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+    min-height: 100px;
   }
-
-  .voto-option:hover {
-    border-color: #c5d5ea;
-    transform: translateY(-1px);
-  }
-
-  .voto-option.positiva.selected {
-    border-color: #2e7d32;
-    background: #e8f5e9;
-  }
-
-  .voto-option.negativa.selected {
-    border-color: #c62828;
-    background: #ffebee;
-  }
-
-  .voto-option.abstencion.selected {
-    border-color: #616161;
-    background: #f5f5f5;
-  }
-
-  .pct-col {
-    min-width: 42px;
-    text-align: right;
-  }
-
-  /* Lista de votos */
-  .votantes-list {
-    max-height: 260px;
-    overflow-y: auto;
-  }
-
-  .votante-row {
-    background: #f7f9fc;
-    border: 1px solid #e3e8f0;
-    border-radius: 8px;
-    margin-bottom: 6px;
-  }
-
-  /* Visor */
-  .visor-body {
-    display: flex;
-    flex: 1;
-    overflow: hidden;
-    background: #f5f5f5;
-  }
-
-  .pdf-container {
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-  }
-
-  .pdf-frame {
-    width: 100%;
-    height: 100%;
-    border: none;
-    background: #fff;
-  }
-
-  .texto-doc {
-    white-space: pre-line;
-    line-height: 1.7;
-    color: #101d3d;
-  }
+}
 </style>

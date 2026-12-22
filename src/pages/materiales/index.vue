@@ -148,7 +148,7 @@
       </div>
 
       <!-- ============ PROPUESTA DE DOCUMENTO ============ -->
-      <div class="q-mt-xl">
+      <div class="q-mt-xl" id="proponer-material">
         <div class="row items-center q-mb-sm">
           <q-icon name="note_add" size="28px" color="primary" class="q-mr-sm" />
           <div class="text-h6 text-weight-bold text-atd">Proponer un nuevo material</div>

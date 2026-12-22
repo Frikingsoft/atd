@@ -1,6 +1,46 @@
-
 import Usuario from '../models/Usuario.js';
 import mongoose from 'mongoose';
+
+// LISTAR INSTITUCIONES
+export const listarInstituciones = async (req, res) => {
+    try {
+        const administrador = await Usuario.findById(req.user.id)
+            .select('rol estado');
+
+        if (
+            !administrador ||
+            administrador.rol !== 'admin' ||
+            administrador.estado !== 'activo'
+        ) {
+            return res.status(403).json({
+                mensaje: 'No tenés autorización para consultar las instituciones'
+            });
+        }
+
+        const instituciones = await Usuario.distinct('institucion', {
+            institucion: { $nin: [null, ''] }
+        });
+
+        const resultado = [...new Set(
+            instituciones
+                .filter(Boolean)
+                .map(institucion => institucion.trim())
+                .filter(Boolean)
+        )].sort((a, b) => a.localeCompare(b, 'es'));
+
+        return res.status(200).json({
+            instituciones: resultado
+        });
+
+    } catch (error) {
+        console.error('Error al listar instituciones:', error);
+
+        return res.status(500).json({
+            mensaje: 'Error al obtener las instituciones'
+        });
+    }
+};
+
 
 // LISTAR TODOS LOS USUARIOS
 export const listarUsuarios = async (req, res) => {
@@ -10,10 +50,39 @@ export const listarUsuarios = async (req, res) => {
             rol,
             busqueda,
             pagina = 1,
-            limite = 10
+            limite = 10,
+            institucion
         } = req.query;
 
         const filtro = {};
+
+        // La consulta de docentes activos se utiliza para asignarlos
+        // a mesas de una institución determinada.
+        if (rol === 'docente' && estado === 'activo') {
+            const administrador = await Usuario.findById(req.user.id)
+                .select('rol estado');
+
+            if (
+                !administrador ||
+                administrador.rol !== 'admin' ||
+                administrador.estado !== 'activo'
+            ) {
+                return res.status(403).json({
+                    mensaje: 'No tenés autorización para consultar estos docentes'
+                });
+            }
+
+            if (
+                typeof institucion !== 'string' ||
+                !institucion.trim()
+            ) {
+                return res.status(400).json({
+                    mensaje: 'Debés indicar la institución de los docentes'
+                });
+            }
+
+            filtro.institucion = institucion.trim();
+        }
 
         if (estado) filtro.estado = estado;
         if (rol) filtro.rol = rol;
@@ -32,8 +101,8 @@ export const listarUsuarios = async (req, res) => {
             ];
         }
 
-        const page = Math.max(1, Number(pagina));
-        const limit = Math.min(100, Math.max(1, Number(limite)));
+        const page = Math.max(1, Number(pagina) || 1);
+        const limit = Math.min(100, Math.max(1, Number(limite) || 10));
 
         const [usuarios, total] = await Promise.all([
             Usuario.find(filtro)
@@ -45,7 +114,7 @@ export const listarUsuarios = async (req, res) => {
             Usuario.countDocuments(filtro)
         ]);
 
-        res.status(200).json({
+        return res.status(200).json({
             total,
             pagina: page,
             limite: limit,
@@ -54,9 +123,9 @@ export const listarUsuarios = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(error);
+        console.error('Error al listar usuarios:', error);
 
-        res.status(500).json({
+        return res.status(500).json({
             mensaje: 'Error al listar usuarios'
         });
     }
@@ -83,10 +152,12 @@ export const obtenerUsuario = async (req, res) => {
             });
         }
 
-        res.status(200).json(usuario);
+        return res.status(200).json(usuario);
 
     } catch (error) {
-        res.status(500).json({
+        console.error('Error al obtener usuario:', error);
+
+        return res.status(500).json({
             mensaje: 'Error al obtener usuario'
         });
     }
@@ -152,7 +223,7 @@ export const editarUsuario = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             mensaje: 'Usuario actualizado correctamente',
             usuario
         });
@@ -164,7 +235,9 @@ export const editarUsuario = async (req, res) => {
             });
         }
 
-        res.status(500).json({
+        console.error('Error al editar usuario:', error);
+
+        return res.status(500).json({
             mensaje: 'Error al actualizar usuario'
         });
     }
@@ -210,13 +283,15 @@ export const cambiarRol = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             mensaje: 'Rol actualizado correctamente',
             usuario
         });
 
     } catch (error) {
-        res.status(500).json({
+        console.error('Error al cambiar el rol:', error);
+
+        return res.status(500).json({
             mensaje: 'Error al cambiar el rol'
         });
     }
@@ -262,13 +337,15 @@ export const cambiarEstado = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             mensaje: 'Estado actualizado correctamente',
             usuario
         });
 
     } catch (error) {
-        res.status(500).json({
+        console.error('Error al cambiar el estado:', error);
+
+        return res.status(500).json({
             mensaje: 'Error al cambiar el estado'
         });
     }

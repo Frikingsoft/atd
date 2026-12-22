@@ -1,7 +1,7 @@
-
 import express from 'express';
 
 import {
+    listarInstituciones,
     listarUsuarios,
     obtenerUsuario,
     editarUsuario,
@@ -16,24 +16,25 @@ import {
 
 const router = express.Router();
 
-// Todas las rutas requieren autenticación
-// y permisos de administrador.
 router.use(protegerRuta);
 router.use(autorizarRoles('admin'));
 
-// Listar usuarios
+// Instituciones disponibles para crear y editar votaciones.
+router.get('/instituciones', listarInstituciones);
+
+// Listar usuarios.
 router.get('/', listarUsuarios);
 
-// Buscar usuario por ID
+// Buscar usuario por ID.
 router.get('/:id', obtenerUsuario);
 
-// Editar información
+// Editar información.
 router.put('/:id', editarUsuario);
 
-// Cambiar rol
+// Cambiar rol.
 router.patch('/:id/rol', cambiarRol);
 
-// Aprobar, suspender o reactivar
+// Aprobar, suspender o reactivar.
 router.patch('/:id/estado', cambiarEstado);
 
 export default router;

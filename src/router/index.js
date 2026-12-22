@@ -14,10 +14,10 @@ export default defineRouter(() => {
   const createHistory = import.meta.env.QUASAR_SERVER
     ? createMemoryHistory
     : (
-        import.meta.env.QUASAR_VUE_ROUTER_MODE === 'history'
-          ? createWebHistory
-          : createWebHashHistory
-      );
+      import.meta.env.QUASAR_VUE_ROUTER_MODE === 'history'
+        ? createWebHistory
+        : createWebHashHistory
+    );
 
   const Router = createRouter({
     scrollBehavior: () => ({ left: 0, top: 0 }),
@@ -63,7 +63,10 @@ export default defineRouter(() => {
 
     // Administración exclusiva para administradores
     if (
-      to.path.startsWith('/administracion') &&
+      (
+        to.path.startsWith('/administracion') ||
+        to.path.startsWith('/votaciones/administrar')
+      ) &&
       authStore.usuario?.rol !== 'admin'
     ) {
       return '/';

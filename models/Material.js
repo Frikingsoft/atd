@@ -57,6 +57,43 @@ const materialSchema = new mongoose.Schema({
     timestamps: true
 });
 
+// ======================================
+// ÍNDICES PARA OPTIMIZAR LAS CONSULTAS
+// ======================================
+
+// Ordenamiento por fecha: recientes y antiguos.
+materialSchema.index({
+    fechaSubida: -1,
+    _id: -1
+});
+
+// Ordenamiento alfabético por título.
+materialSchema.index({
+    titulo: 1,
+    _id: 1
+});
+
+// Filtro por estado y ordenamiento por fecha.
+materialSchema.index({
+    activo: 1,
+    fechaSubida: -1,
+    _id: -1
+});
+
+// Filtro por categoría y ordenamiento por fecha.
+materialSchema.index({
+    categoria: 1,
+    fechaSubida: -1,
+    _id: -1
+});
+
+// Filtro por tipo de archivo y ordenamiento por fecha.
+materialSchema.index({
+    tipoArchivo: 1,
+    fechaSubida: -1,
+    _id: -1
+});
+
 const Material = mongoose.model('Material', materialSchema);
 
 export default Material;

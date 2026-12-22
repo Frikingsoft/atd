@@ -2,65 +2,67 @@
 import express from 'express';
 
 import {
-  crearVotacion,
-  listarVotaciones,
-  obtenerVotacion,
-  editarVotacion,
-  activarVotacion,
-  finalizarVotacion,
-  registrarVoto,
-  obtenerResultados
+    crearVotacion,
+    listarVotaciones,
+    obtenerVotacion,
+    editarVotacion,
+    iniciarTrabajoMesas,
+    iniciarVotacion,
+    finalizarVotacion,
+    obtenerResultados
 } from '../controllers/votacionController.js';
 
 import {
-  protegerRuta,
-  autorizarRoles
+    protegerRuta,
+    autorizarRoles
 } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// Todas las operaciones requieren autenticación.
 router.use(protegerRuta);
 
-// Consultar votaciones.
+// Consultar votaciones de la institución.
 router.get('/', listarVotaciones);
 
-// Crear votaciones: administradores y docentes.
+// Crear votaciones: solamente administradores.
 router.post(
-  '/',
-  autorizarRoles('admin', 'docente'),
-  crearVotacion
+    '/',
+    autorizarRoles('admin'),
+    crearVotacion
 );
 
 // Consultar resultados.
 router.get('/:id/resultados', obtenerResultados);
 
-// Registrar un voto.
-router.post('/:id/votar', registrarVoto);
-
-// Editar una votación.
+// Editar votación.
 router.put(
-  '/:id',
-  autorizarRoles('admin', 'docente'),
-  editarVotacion
+    '/:id',
+    autorizarRoles('admin'),
+    editarVotacion
 );
 
-// Activar una votación.
+// Iniciar trabajo de mesas.
 router.patch(
-  '/:id/activar',
-  autorizarRoles('admin', 'docente'),
-  activarVotacion
+    '/:id/iniciar-mesas',
+    autorizarRoles('admin'),
+    iniciarTrabajoMesas
 );
 
-// Finalizar una votación.
+// Habilitar voto general.
 router.patch(
-  '/:id/finalizar',
-  autorizarRoles('admin', 'docente'),
-  finalizarVotacion
+    '/:id/iniciar-votacion',
+    autorizarRoles('admin'),
+    iniciarVotacion
+);
+
+// Finalizar votación.
+router.patch(
+    '/:id/finalizar',
+    autorizarRoles('admin'),
+    finalizarVotacion
 );
 
 // Consultar una votación específica.
-// Conviene dejar esta ruta después de las rutas específicas.
 router.get('/:id', obtenerVotacion);
 
 export default router;
