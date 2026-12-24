@@ -1,11 +1,110 @@
 import mongoose from 'mongoose';
-
 import Votacion from '../models/Votacion.js';
-import Material from '../models/Material.js';
 import Usuario from '../models/Usuario.js';
 import Mesa from '../models/Mesa.js';
 import ParticipacionVoto from '../models/ParticipacionVoto.js';
 import Voto from '../models/Voto.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const carpetaVotaciones = path.join(
+    process.cwd(),
+    'uploads',
+    'votaciones'
+);
+
+// Convertir campos JSON recibidos mediante FormData.
+const interpretarJSON = (valor, valorPorDefecto = undefined) => {
+    if (valor === undefined || valor === null || valor === '') {
+        return valorPorDefecto;
+    }
+
+    if (typeof valor !== 'string') {
+        return valor;
+    }
+
+    try {
+        return JSON.parse(valor);
+    } catch {
+        return null;
+    }
+};
+
+// Validar únicamente la fecha de inicio.
+const validarFechaInicio = (fechaInicio) => {
+    if (!fechaInicio) return null;
+
+    const fecha = new Date(fechaInicio);
+
+    if (Number.isNaN(fecha.getTime())) {
+        return null;
+    }
+
+    return fecha;
+};
+
+// Determinar la categoría del archivo.
+const obtenerTipoArchivo = (extension) => {
+    const extensiones = {
+        '.pdf': 'PDF',
+        '.doc': 'Word',
+        '.docx': 'Word',
+        '.xls': 'Excel',
+        '.xlsx': 'Excel',
+        '.jpg': 'Imagen',
+        '.jpeg': 'Imagen',
+        '.png': 'Imagen',
+        '.gif': 'Imagen',
+        '.webp': 'Imagen'
+    };
+
+    return extensiones[extension.toLowerCase()] || null;
+};
+
+// Convertir los archivos recibidos por Multer a documentos del modelo.
+const prepararMateriales = (archivos = []) => {
+    return archivos.map(archivo => {
+        const extension = path.extname(archivo.originalname).toLowerCase();
+
+        return {
+            nombreOriginal: archivo.originalname,
+            nombreAlmacenado: archivo.filename,
+            archivoUrl: '',
+            ubicacionArchivo: archivo.path,
+            tipoArchivo: obtenerTipoArchivo(extension),
+            mimeType: archivo.mimetype,
+            extension,
+            tamano: archivo.size
+        };
+    });
+};
+
+// Eliminar archivos físicos.
+const eliminarArchivosFisicos = async (rutas = []) => {
+    for (const ruta of rutas.filter(Boolean)) {
+        try {
+            await fs.unlink(ruta);
+        } catch (error) {
+            if (error.code !== 'ENOENT') {
+                console.error('Error al eliminar archivo:', ruta, error);
+            }
+        }
+    }
+};
+
+// Eliminar los archivos que Multer haya guardado si una operación falla.
+const limpiarArchivosSubidos = async (req) => {
+    const rutas = (req.files || []).map(archivo => archivo.path);
+    await eliminarArchivosFisicos(rutas);
+};
+
+// Actualizar la URL interna de descarga de los adjuntos.
+const actualizarUrlsMateriales = (votacion) => {
+    for (const material of votacion.materiales) {
+        material.archivoUrl =
+            `/api/votaciones/${votacion._id}/materiales/${material._id}/descargar`;
+    }
+};
 
 const obtenerUsuario = async (usuarioId) => {
     return Usuario.findById(usuarioId).select(
@@ -31,56 +130,48 @@ const validarAdministrador = async (req, res) => {
     return usuario;
 };
 
-const validarFechas = (fechaInicio, fechaFin) => {
-    const inicio = new Date(fechaInicio);
-    const fin = new Date(fechaFin);
+// Los campos de FormData que contienen arrays u objetos
+// llegan como texto y deben convertirse nuevamente a JSON.
+const parsearJSON = (valor, valorPorDefecto = undefined) => {
+    if (valor === undefined || valor === null || valor === '') {
+        return valorPorDefecto;
+    }
 
-    if (
-        !fechaInicio ||
-        !fechaFin ||
-        Number.isNaN(inicio.getTime()) ||
-        Number.isNaN(fin.getTime()) ||
-        fin <= inicio
-    ) {
+    if (typeof valor !== 'string') {
+        return valor;
+    }
+
+    try {
+        return JSON.parse(valor);
+    } catch {
         return null;
     }
-
-    return { inicio, fin };
 };
 
-const validarMateriales = async (materiales) => {
-    if (!Array.isArray(materiales) || materiales.length === 0) {
+// Convierte los archivos recibidos por Multer en documentos
+// compatibles con el subdocumento materiales de Votacion.
+const prepararArchivos = (archivos = []) => {
+    return archivos.map(archivo => {
+        const extension = path.extname(archivo.originalname).toLowerCase();
+
         return {
-            error: 'Debes seleccionar al menos un material'
+            nombreOriginal: archivo.originalname,
+            nombreAlmacenado: archivo.filename,
+            archivoUrl: '',
+            ubicacionArchivo: archivo.path,
+            tipoArchivo: obtenerTipoArchivo(extension),
+            mimeType: archivo.mimetype,
+            extension: extension.replace('.', ''),
+            tamano: archivo.size
         };
+    });
+};
+
+const asignarUrlsMateriales = (votacion) => {
+    for (const material of votacion.materiales) {
+        material.archivoUrl =
+            `/api/votaciones/${votacion._id}/materiales/${material._id}/descargar`;
     }
-
-    const ids = materiales.map(String);
-
-    if (new Set(ids).size !== ids.length) {
-        return {
-            error: 'No puedes seleccionar un mismo material más de una vez'
-        };
-    }
-
-    if (!ids.every(id => mongoose.Types.ObjectId.isValid(id))) {
-        return {
-            error: 'Uno o más identificadores de materiales son inválidos'
-        };
-    }
-
-    const encontrados = await Material.find({
-        _id: { $in: ids },
-        activo: true
-    }).select('_id');
-
-    if (encontrados.length !== ids.length) {
-        return {
-            error: 'Uno o más materiales no existen o están inactivos'
-        };
-    }
-
-    return { ids };
 };
 
 const validarPuntos = (puntos) => {
@@ -125,20 +216,23 @@ const obtenerVotacionParaUsuario = async (id, usuario) => {
 export const crearVotacion = async (req, res) => {
     try {
         const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
+        if (!administrador) {
+            await limpiarArchivosSubidos(req);
+            return;
+        }
 
         const {
             titulo,
             descripcion,
             institucion,
-            materiales,
-            categoria,
-            puntos,
-            fechaInicio,
-            fechaFin
+            fechaInicio
         } = req.body;
 
+        const puntos = interpretarJSON(req.body.puntos);
+
         if (typeof titulo !== 'string' || !titulo.trim()) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'El título es obligatorio'
             });
@@ -148,6 +242,8 @@ export const crearVotacion = async (req, res) => {
             typeof institucion !== 'string' ||
             !institucion.trim()
         ) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'Debes seleccionar una institución'
             });
@@ -158,47 +254,49 @@ export const crearVotacion = async (req, res) => {
         });
 
         if (!institucionExiste) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'La institución seleccionada no existe'
-            });
-        }
-
-        const resultadoMateriales = await validarMateriales(materiales);
-
-        if (resultadoMateriales.error) {
-            return res.status(400).json({
-                mensaje: resultadoMateriales.error
             });
         }
 
         const puntosValidados = validarPuntos(puntos);
 
         if (!puntosValidados) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'Debes agregar al menos un punto válido'
             });
         }
 
-        const fechas = validarFechas(fechaInicio, fechaFin);
+        const fechaValidada = validarFechaInicio(fechaInicio);
 
-        if (!fechas) {
+        if (!fechaValidada) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
-                mensaje: 'Las fechas de inicio y fin no son válidas'
+                mensaje: 'La fecha de inicio no es válida'
             });
         }
 
-        const votacion = await Votacion.create({
+        const materiales = prepararMateriales(req.files || []);
+
+        const votacion = new Votacion({
             titulo: titulo.trim(),
             descripcion: descripcion || '',
             institucion: institucion.trim(),
-            materiales: resultadoMateriales.ids,
-            categoria: categoria || 'General',
+            materiales,
             puntos: puntosValidados,
-            fechaInicio: fechas.inicio,
-            fechaFin: fechas.fin,
+            fechaInicio: fechaValidada,
             estado: 'preparacion',
             creador: administrador._id
         });
+
+        actualizarUrlsMateriales(votacion);
+
+        await votacion.save();
 
         return res.status(201).json({
             mensaje: 'Votación creada correctamente',
@@ -207,6 +305,8 @@ export const crearVotacion = async (req, res) => {
 
     } catch (error) {
         console.error('Error al crear votación:', error);
+
+        await limpiarArchivosSubidos(req);
 
         return res.status(500).json({
             mensaje: 'Error al crear la votación'
@@ -226,12 +326,14 @@ export const listarVotaciones = async (req, res) => {
             });
         }
 
-        const { estado, categoria, institucion } = req.query;
+        const {
+            estado,
+            institucion,
+            excluirFinalizadas
+        } = req.query;
 
         const filtros = {};
 
-        // Los administradores pueden consultar todas las instituciones.
-        // Los demás usuarios quedan limitados a la propia.
         if (usuario.rol !== 'admin') {
             if (!usuario.institucion) {
                 return res.status(400).json({
@@ -244,12 +346,16 @@ export const listarVotaciones = async (req, res) => {
             filtros.institucion = institucion;
         }
 
-        if (estado) filtros.estado = estado;
-        if (categoria) filtros.categoria = categoria;
+        if (estado) {
+            filtros.estado = estado;
+        }
+
+        if (excluirFinalizadas === 'true') {
+            filtros.estado = { $ne: 'finalizada' };
+        }
 
         const votaciones = await Votacion.find(filtros)
             .populate('creador', 'nombre apellido')
-            .populate('materiales', 'titulo tipoArchivo')
             .sort({ createdAt: -1 });
 
         return res.status(200).json({
@@ -268,6 +374,7 @@ export const listarVotaciones = async (req, res) => {
 
 
 // 3. CONSULTAR UNA VOTACIÓN
+
 export const obtenerVotacion = async (req, res) => {
     try {
         const { id } = req.params;
@@ -278,7 +385,9 @@ export const obtenerVotacion = async (req, res) => {
             });
         }
 
-        const usuario = await obtenerUsuario(req.user.id);
+        const usuario = await Usuario.findById(req.user.id)
+            .select('nombre apellido email rol institucion estado')
+            .lean();
 
         if (!usuario || usuario.estado !== 'activo') {
             return res.status(403).json({
@@ -286,18 +395,30 @@ export const obtenerVotacion = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaUsuario(id, usuario);
+        const filtro = { _id: id };
+
+        if (usuario.rol !== 'admin') {
+            if (!usuario.institucion) {
+                return res.status(404).json({
+                    mensaje: 'Votación no encontrada'
+                });
+            }
+
+            filtro.institucion = usuario.institucion;
+        }
+
+        const votacion = await Votacion.findOne(filtro)
+            .select(
+                'titulo descripcion institucion materiales puntos estado fechaInicio creador createdAt updatedAt'
+            )
+            .populate('creador', 'nombre apellido')
+            .lean();
 
         if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
-
-        await votacion.populate([
-            { path: 'creador', select: 'nombre apellido' },
-            { path: 'materiales', select: 'titulo tipoArchivo descripcion' }
-        ]);
 
         return res.status(200).json({ votacion });
 
@@ -311,15 +432,26 @@ export const obtenerVotacion = async (req, res) => {
 };
 
 
+
 // 4. EDITAR UNA VOTACIÓN
+
 export const editarVotacion = async (req, res) => {
+    let rutasNuevas = (req.files || []).map(archivo => archivo.path);
+    let rutasParaEliminar = [];
+
     try {
         const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
+
+        if (!administrador) {
+            await limpiarArchivosSubidos(req);
+            return;
+        }
 
         const { id } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'ID de votación inválido'
             });
@@ -328,39 +460,39 @@ export const editarVotacion = async (req, res) => {
         const votacion = await obtenerVotacionParaAdministrador(id);
 
         if (!votacion) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
 
         if (!['preparacion', 'trabajo_mesas'].includes(votacion.estado)) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
                 mensaje: 'No se puede editar una votación en esta etapa'
             });
         }
 
-        const {
-            titulo,
-            descripcion,
-            categoria,
-            institucion,
-            materiales,
-            puntos,
-            fechaInicio,
-            fechaFin
-        } = req.body;
+        const titulo = req.body.titulo;
+        const descripcion = req.body.descripcion;
+        const institucion = req.body.institucion;
+        const fechaInicio = req.body.fechaInicio;
+        const puntos = interpretarJSON(req.body.puntos);
 
-        // En trabajo de mesas solo se permite agregar puntos.
+        // Durante el trabajo de mesas solamente se pueden agregar puntos.
         if (votacion.estado === 'trabajo_mesas') {
             if (
+                req.files?.length ||
                 institucion !== undefined ||
-                materiales !== undefined ||
                 titulo !== undefined ||
                 descripcion !== undefined ||
-                categoria !== undefined ||
                 fechaInicio !== undefined ||
-                fechaFin !== undefined
+                req.body.materialesConservar !== undefined
             ) {
+                await limpiarArchivosSubidos(req);
+
                 return res.status(400).json({
                     mensaje: 'Durante el trabajo de mesas solo se pueden agregar puntos'
                 });
@@ -379,8 +511,6 @@ export const editarVotacion = async (req, res) => {
                     descripcion: punto.descripcion || ''
                 }));
 
-                // El frontend envía todos los puntos actuales y los nuevos.
-                // Se verifica que los existentes no hayan sido alterados.
                 if (puntos.length < actuales.length) {
                     return res.status(400).json({
                         mensaje: 'No se pueden eliminar puntos durante el trabajo de mesas'
@@ -391,7 +521,7 @@ export const editarVotacion = async (req, res) => {
                     const punto = puntos[i];
 
                     if (
-                        punto._id !== actuales[i].id ||
+                        String(punto._id) !== actuales[i].id ||
                         punto.texto !== actuales[i].texto ||
                         (punto.descripcion || '') !== actuales[i].descripcion
                     ) {
@@ -428,9 +558,12 @@ export const editarVotacion = async (req, res) => {
             });
         }
 
-        // A partir de aquí, la votación está en preparación.
+        // Desde aquí la votación está en preparación.
+
         if (titulo !== undefined) {
             if (typeof titulo !== 'string' || !titulo.trim()) {
+                await limpiarArchivosSubidos(req);
+
                 return res.status(400).json({
                     mensaje: 'El título no puede estar vacío'
                 });
@@ -443,12 +576,10 @@ export const editarVotacion = async (req, res) => {
             votacion.descripcion = descripcion;
         }
 
-        if (categoria !== undefined) {
-            votacion.categoria = categoria;
-        }
-
         if (institucion !== undefined) {
             if (typeof institucion !== 'string' || !institucion.trim()) {
+                await limpiarArchivosSubidos(req);
+
                 return res.status(400).json({
                     mensaje: 'Debes seleccionar una institución'
                 });
@@ -459,13 +590,13 @@ export const editarVotacion = async (req, res) => {
             });
 
             if (!institucionExiste) {
+                await limpiarArchivosSubidos(req);
+
                 return res.status(400).json({
                     mensaje: 'La institución seleccionada no existe'
                 });
             }
 
-            // Si se cambia la institución, los integrantes asignados
-            // deben pertenecer a la nueva institución.
             const mesas = await Mesa.find({
                 votacionId: votacion._id
             }).select('integrantes');
@@ -487,6 +618,8 @@ export const editarVotacion = async (req, res) => {
                 }).select('_id');
 
                 if (docentes.length !== idsIntegrantes.length) {
+                    await limpiarArchivosSubidos(req);
+
                     return res.status(400).json({
                         mensaje: 'No se puede cambiar la institución porque hay integrantes de mesas que no pertenecen a la nueva institución'
                     });
@@ -496,22 +629,13 @@ export const editarVotacion = async (req, res) => {
             votacion.institucion = institucion.trim();
         }
 
-        if (materiales !== undefined) {
-            const resultadoMateriales = await validarMateriales(materiales);
-
-            if (resultadoMateriales.error) {
-                return res.status(400).json({
-                    mensaje: resultadoMateriales.error
-                });
-            }
-
-            votacion.materiales = resultadoMateriales.ids;
-        }
-
+        // Actualizar los puntos.
         if (puntos !== undefined) {
             const puntosValidados = validarPuntos(puntos);
 
             if (!puntosValidados) {
+                await limpiarArchivosSubidos(req);
+
                 return res.status(400).json({
                     mensaje: 'Debes proporcionar al menos un punto válido'
                 });
@@ -535,13 +659,14 @@ export const editarVotacion = async (req, res) => {
 
             for (const idAsignado of idsAsignados) {
                 if (!idsNuevos.has(idAsignado)) {
+                    await limpiarArchivosSubidos(req);
+
                     return res.status(400).json({
                         mensaje: 'No se puede eliminar un punto que ya está asignado a una mesa'
                     });
                 }
             }
 
-            // Se conservan los identificadores de los puntos existentes.
             votacion.puntos = puntos.map(punto => ({
                 ...(punto._id &&
                     mongoose.Types.ObjectId.isValid(punto._id)
@@ -552,24 +677,85 @@ export const editarVotacion = async (req, res) => {
             }));
         }
 
-        const nuevaFechaInicio = fechaInicio ?? votacion.fechaInicio;
-        const nuevaFechaFin = fechaFin ?? votacion.fechaFin;
+        // Actualizar fecha de inicio.
+        if (fechaInicio !== undefined) {
+            const fechaValidada = validarFechaInicio(fechaInicio);
 
-        const fechas = validarFechas(
-            nuevaFechaInicio,
-            nuevaFechaFin
+            if (!fechaValidada) {
+                await limpiarArchivosSubidos(req);
+
+                return res.status(400).json({
+                    mensaje: 'La fecha de inicio no es válida'
+                });
+            }
+
+            votacion.fechaInicio = fechaValidada;
+        }
+
+        // Conservar únicamente los adjuntos indicados.
+        const idsConservar = interpretarJSON(
+            req.body.materialesConservar,
+            votacion.materiales.map(material => material._id.toString())
         );
 
-        if (!fechas) {
+        if (
+            !Array.isArray(idsConservar) ||
+            !idsConservar.every(idMaterial =>
+                mongoose.Types.ObjectId.isValid(idMaterial)
+            )
+        ) {
+            await limpiarArchivosSubidos(req);
+
             return res.status(400).json({
-                mensaje: 'Las fechas de la votación no son válidas'
+                mensaje: 'La lista de materiales a conservar no es válida'
             });
         }
 
-        votacion.fechaInicio = fechas.inicio;
-        votacion.fechaFin = fechas.fin;
+        const idsUnicos = new Set(idsConservar.map(String));
+
+        if (idsUnicos.size !== idsConservar.length) {
+            await limpiarArchivosSubidos(req);
+
+            return res.status(400).json({
+                mensaje: 'Hay materiales repetidos en la lista'
+            });
+        }
+
+        const materialesActuales = votacion.materiales;
+        const materialesConservar = materialesActuales.filter(material =>
+            idsUnicos.has(material._id.toString())
+        );
+
+        if (materialesConservar.length !== idsUnicos.size) {
+            await limpiarArchivosSubidos(req);
+
+            return res.status(400).json({
+                mensaje: 'Uno o más materiales que intentas conservar no pertenecen a esta votación'
+            });
+        }
+
+        rutasParaEliminar = materialesActuales
+            .filter(material =>
+                !idsUnicos.has(material._id.toString())
+            )
+            .map(material => material.ubicacionArchivo)
+            .filter(Boolean);
+
+        const materialesNuevos = prepararMateriales(req.files || []);
+
+        votacion.materiales = [
+            ...materialesConservar,
+            ...materialesNuevos
+        ];
+
+        actualizarUrlsMateriales(votacion);
 
         await votacion.save();
+
+        // Solo borrar los archivos antiguos después de guardar correctamente.
+        await eliminarArchivosFisicos(rutasParaEliminar);
+
+        rutasNuevas = [];
 
         return res.status(200).json({
             mensaje: 'Votación actualizada correctamente',
@@ -579,11 +765,14 @@ export const editarVotacion = async (req, res) => {
     } catch (error) {
         console.error('Error al editar votación:', error);
 
+        await eliminarArchivosFisicos(rutasNuevas);
+
         return res.status(500).json({
             mensaje: 'Error al actualizar la votación'
         });
     }
 };
+
 
 
 
@@ -681,6 +870,7 @@ export const iniciarTrabajoMesas = async (req, res) => {
     }
 };
 
+
 // 6. INICIAR LA VOTACIÓN GENERAL
 export const iniciarVotacion = async (req, res) => {
     try {
@@ -709,16 +899,69 @@ export const iniciarVotacion = async (req, res) => {
             });
         }
 
-        // Comprobar que todas las mesas hayan entregado su PDF.
+        // Obtener todas las mesas de la votación.
         const mesas = await Mesa.find({
             votacionId: votacion._id
-        }).select('nombre documentoPDF');
+        }).select('nombre documentoPDF puntosAsignados');
 
         if (mesas.length === 0) {
             return res.status(400).json({
                 mensaje: 'La votación no tiene mesas creadas'
             });
         }
+
+        // =========================================
+        // 1. COMPROBAR QUE TODOS LOS PUNTOS
+        //    ESTÉN ASIGNADOS A UNA ÚNICA MESA.
+        // =========================================
+
+        const asignaciones = new Map();
+
+        for (const mesa of mesas) {
+            for (const puntoId of mesa.puntosAsignados) {
+                const idPunto = puntoId.toString();
+
+                asignaciones.set(
+                    idPunto,
+                    (asignaciones.get(idPunto) || 0) + 1
+                );
+            }
+        }
+
+        const puntosSinAsignar = [];
+        const puntosDuplicados = [];
+
+        const idsPuntosValidos = new Set(
+            votacion.puntos.map(punto => punto._id.toString())
+        );
+
+        for (const punto of votacion.puntos) {
+            const idPunto = punto._id.toString();
+            const cantidad = asignaciones.get(idPunto) || 0;
+
+            if (cantidad === 0) {
+                puntosSinAsignar.push(punto.texto);
+            }
+
+            if (cantidad > 1) {
+                puntosDuplicados.push(punto.texto);
+            }
+        }
+
+        // Detectar asignaciones que ya no corresponden
+        // a ningún punto existente en la votación.
+        const puntosInvalidos = [];
+
+        for (const idPunto of asignaciones.keys()) {
+            if (!idsPuntosValidos.has(idPunto)) {
+                puntosInvalidos.push(idPunto);
+            }
+        }
+
+        // =========================================
+        // 2. COMPROBAR QUE TODAS LAS MESAS
+        //    HAYAN ENTREGADO SU PDF.
+        // =========================================
 
         const mesasPendientes = mesas
             .filter(mesa =>
@@ -727,23 +970,41 @@ export const iniciarVotacion = async (req, res) => {
             )
             .map(mesa => mesa.nombre);
 
-        if (mesasPendientes.length > 0) {
+        // =========================================
+        // 3. IMPEDIR EL INICIO SI HAY PENDIENTES.
+        // =========================================
+
+        if (
+            puntosSinAsignar.length > 0 ||
+            puntosDuplicados.length > 0 ||
+            puntosInvalidos.length > 0 ||
+            mesasPendientes.length > 0
+        ) {
             return res.status(400).json({
-                mensaje: 'No se puede iniciar la votación porque hay mesas que todavía no entregaron su PDF',
-                mesasPendientes
+                mensaje: 'No se puede iniciar la votación. Hay tareas pendientes en el trabajo de mesas.',
+                mesasPendientes,
+                puntosSinAsignar,
+                puntosDuplicados,
+                puntosInvalidos
             });
         }
 
-        // Comprobar que la fecha actual esté dentro del período establecido.
+        // =========================================
+        // 4. COMPROBAR EL PERÍODO DE VOTACIÓN.
+        // =========================================
+
         const ahora = new Date();
 
-        if (ahora < votacion.fechaInicio || ahora >= votacion.fechaFin) {
-            return res.status(400).json({
-                mensaje: 'La votación solo puede iniciarse dentro del período establecido',
-                fechaInicio: votacion.fechaInicio,
-                fechaFin: votacion.fechaFin
-            });
-        }
+if (ahora < votacion.fechaInicio) {
+    return res.status(400).json({
+        mensaje: 'La votación no puede iniciarse antes de la fecha establecida',
+        fechaInicio: votacion.fechaInicio
+    });
+}
+
+        // =========================================
+        // 5. INICIAR LA VOTACIÓN GENERAL.
+        // =========================================
 
         votacion.estado = 'votacion';
         await votacion.save();
@@ -761,6 +1022,7 @@ export const iniciarVotacion = async (req, res) => {
         });
     }
 };
+
 
 
 // 7. FINALIZAR UNA VOTACIÓN
@@ -926,6 +1188,361 @@ export const obtenerResultados = async (req, res) => {
 
         return res.status(500).json({
             mensaje: 'Error al obtener los resultados'
+        });
+    }
+};
+
+// --------------------------------------------------
+// 9. VOLVER UNA VOTACIÓN A PREPARACIÓN
+// --------------------------------------------------
+
+export const revertirPreparacion = async (req, res) => {
+    try {
+        const administrador = await validarAdministrador(req, res);
+        if (!administrador) return;
+
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                mensaje: 'ID de votación inválido'
+            });
+        }
+
+        const votacion = await Votacion.findById(id);
+
+        if (!votacion) {
+            return res.status(404).json({
+                mensaje: 'Votación no encontrada'
+            });
+        }
+
+        if (votacion.estado !== 'trabajo_mesas') {
+            return res.status(400).json({
+                mensaje: 'Solo se puede volver a preparación desde el trabajo de mesas'
+            });
+        }
+
+        votacion.estado = 'preparacion';
+
+        await votacion.save();
+
+        return res.status(200).json({
+            mensaje: 'La votación volvió a preparación correctamente',
+            votacion
+        });
+
+    } catch (error) {
+        console.error('Error al volver a preparación:', error);
+
+        return res.status(500).json({
+            mensaje: 'Error al volver la votación a preparación'
+        });
+    }
+};
+
+
+// --------------------------------------------------
+// 10. ELIMINAR UNA VOTACIÓN
+// --------------------------------------------------
+
+export const eliminarVotacion = async (req, res) => {
+    const session = await mongoose.startSession();
+
+    try {
+        const administrador = await validarAdministrador(req, res);
+        if (!administrador) return;
+
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                mensaje: 'ID de votación inválido'
+            });
+        }
+
+        let archivosPDF = [];
+        let archivosMateriales = [];
+
+        await session.withTransaction(async () => {
+            const votacion = await Votacion.findById(id).session(session);
+
+            if (!votacion) {
+                const error = new Error('Votación no encontrada');
+                error.statusCode = 404;
+                throw error;
+            }
+
+            if (votacion.estado !== 'preparacion') {
+                const error = new Error(
+                    'Solo se pueden eliminar votaciones en preparación'
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            archivosMateriales = votacion.materiales
+                .map(material => material.ubicacionArchivo)
+                .filter(Boolean);
+
+            // Obtener las rutas de los PDF antes de eliminar las mesas.
+            const mesas = await Mesa.find({
+                votacionId: votacion._id
+            })
+                .select('documentoPDF.ubicacionArchivo')
+                .session(session);
+
+            archivosPDF = mesas
+                .map(mesa => mesa.documentoPDF?.ubicacionArchivo)
+                .filter(Boolean);
+
+            // Eliminar los votos registrados.
+            await Voto.deleteMany({
+                votacionIdFK: votacion._id
+            }).session(session);
+
+            // Eliminar los registros de participación.
+            await ParticipacionVoto.deleteMany({
+                votacionIdFK: votacion._id
+            }).session(session);
+
+            // Eliminar todas las mesas de la votación.
+            await Mesa.deleteMany({
+                votacionId: votacion._id
+            }).session(session);
+
+            // Eliminar la votación.
+            await Votacion.deleteOne({
+                _id: votacion._id
+            }).session(session);
+        });
+
+        // Una vez confirmada la eliminación en MongoDB,
+        // eliminar los archivos físicos de los PDF.
+        for (const archivo of archivosPDF) {
+            try {
+                await fs.unlink(archivo);
+            } catch (errorArchivo) {
+                if (errorArchivo.code !== 'ENOENT') {
+                    console.error(
+                        `No se pudo eliminar el PDF ${archivo}:`,
+                        errorArchivo
+                    );
+                }
+            }
+        }
+
+        await eliminarArchivosFisicos(archivosMateriales);
+
+        return res.status(200).json({
+            mensaje: 'Votación y datos relacionados eliminados correctamente'
+        });
+
+    } catch (error) {
+        console.error('Error al eliminar votación:', error);
+
+        return res.status(error.statusCode || 500).json({
+            mensaje: error.statusCode
+                ? error.message
+                : 'Error al eliminar la votación'
+        });
+
+    } finally {
+        await session.endSession();
+    }
+};
+
+export const descargarMaterialVotacion = async (req, res) => {
+    try {
+        const { id, materialId } = req.params;
+
+        if (
+            !mongoose.Types.ObjectId.isValid(id) ||
+            !mongoose.Types.ObjectId.isValid(materialId)
+        ) {
+            return res.status(400).json({
+                mensaje: 'Identificador inválido'
+            });
+        }
+
+        const usuario = await obtenerUsuario(req.user.id);
+
+        if (!usuario || usuario.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'Usuario no autorizado'
+            });
+        }
+
+        const votacion = await obtenerVotacionParaUsuario(id, usuario);
+
+        if (!votacion) {
+            return res.status(404).json({
+                mensaje: 'Votación no encontrada'
+            });
+        }
+
+        const material = votacion.materiales.id(materialId);
+
+        if (!material || !material.ubicacionArchivo) {
+            return res.status(404).json({
+                mensaje: 'Archivo no encontrado'
+            });
+        }
+
+        const verEnNavegador = req.query.ver === 'true';
+
+        res.setHeader(
+            'Content-Type',
+            material.mimeType
+        );
+
+        res.setHeader(
+            'Content-Disposition',
+            `${verEnNavegador ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(material.nombreOriginal)}`
+        );
+
+        return res.sendFile(
+            path.resolve(material.ubicacionArchivo),
+            error => {
+                if (error && !res.headersSent) {
+                    console.error('Error al enviar archivo:', error);
+
+                    res.status(500).json({
+                        mensaje: 'Error al enviar el archivo'
+                    });
+                }
+            }
+        );
+
+    } catch (error) {
+        console.error('Error al descargar material:', error);
+
+        return res.status(500).json({
+            mensaje: 'Error al obtener el archivo'
+        });
+    }
+};
+
+// Verifica que el archivo pertenezca a la carpeta de adjuntos de votaciones.
+const obtenerRutaMaterial = async (material) => {
+    if (!material?.ubicacionArchivo) return null;
+
+    const carpeta = path.resolve(
+        process.cwd(),
+        'uploads',
+        'votaciones'
+    );
+
+    const ruta = path.resolve(material.ubicacionArchivo);
+
+    // Evita que una ruta almacenada en la base de datos permita
+    // acceder a archivos fuera de la carpeta de votaciones.
+    if (!ruta.startsWith(carpeta + path.sep)) {
+        return null;
+    }
+
+    try {
+        await fs.access(ruta);
+        return ruta;
+    } catch {
+        return null;
+    }
+};
+
+// Obtener un adjunto de una votación, respetando la institución del usuario.
+const obtenerMaterialAutorizado = async (req, res) => {
+    const { id, materialId } = req.params;
+
+    if (
+        !mongoose.Types.ObjectId.isValid(id) ||
+        !mongoose.Types.ObjectId.isValid(materialId)
+    ) {
+        res.status(400).json({
+            mensaje: 'Identificador de votación o material inválido'
+        });
+        return null;
+    }
+
+    const usuario = await obtenerUsuario(req.user.id);
+
+    if (!usuario || usuario.estado !== 'activo') {
+        res.status(403).json({
+            mensaje: 'Usuario no autorizado'
+        });
+        return null;
+    }
+
+    const votacion = await obtenerVotacionParaUsuario(id, usuario);
+
+    if (!votacion) {
+        res.status(404).json({
+            mensaje: 'Votación no encontrada'
+        });
+        return null;
+    }
+
+    const material = votacion.materiales.id(materialId);
+
+    if (!material) {
+        res.status(404).json({
+            mensaje: 'Material no encontrado'
+        });
+        return null;
+    }
+
+    const ruta = await obtenerRutaMaterial(material);
+
+    if (!ruta) {
+        res.status(404).json({
+            mensaje: 'El archivo no está disponible en el servidor'
+        });
+        return null;
+    }
+
+    return { material, ruta };
+};
+
+
+// VISUALIZAR UN MATERIAL
+export const visualizarMaterialVotacion = async (req, res) => {
+    try {
+        const resultado = await obtenerMaterialAutorizado(req, res);
+        if (!resultado) return;
+
+        const { material, ruta } = resultado;
+
+        // Solo permitimos visualizar directamente PDF e imágenes.
+        // Los documentos de Office se podrán descargar.
+        const tiposVisualizables = [
+            'application/pdf',
+            'image/jpeg',
+            'image/png',
+            'image/gif',
+            'image/webp'
+        ];
+
+        if (!tiposVisualizables.includes(material.mimeType)) {
+            return res.status(415).json({
+                mensaje: 'Este formato no permite visualización directa. Descargá el archivo para abrirlo.'
+            });
+        }
+
+        const contenido = await fs.readFile(ruta);
+
+        res.setHeader('Content-Type', material.mimeType);
+        res.setHeader(
+            'Content-Disposition',
+            `inline; filename*=UTF-8''${encodeURIComponent(material.nombreOriginal)}`
+        );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+
+        return res.status(200).send(contenido);
+
+    } catch (error) {
+        console.error('Error al visualizar material de votación:', error);
+
+        return res.status(500).json({
+            mensaje: 'Error al visualizar el material'
         });
     }
 };

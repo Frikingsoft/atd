@@ -56,6 +56,8 @@
       <template v-else>
 
         <!-- SELECTOR DE VOTACIÓN -->
+
+        <!-- SELECTOR DE VOTACIÓN -->
         <q-card flat bordered class="q-mb-lg">
           <q-card-section>
             <div class="row items-center justify-between q-mb-md">
@@ -72,11 +74,59 @@
               Todavía no hay votaciones creadas.
             </div>
 
-            <q-select v-else v-model="votacionSeleccionadaId" :options="votaciones" option-value="_id"
-              option-label="titulo" emit-value map-options outlined dense label="Votación" clearable
-              @update:model-value="seleccionarVotacion" />
+            <div v-else>
+              <q-btn outline color="primary" class="full-width" align="between" no-caps
+                :label="votacionSeleccionada?.titulo || 'Seleccionar votación'" icon-right="arrow_drop_down">
+                <q-menu v-model="menuVotacionesAbierto" anchor="bottom left" self="top left" fit
+                  @show="busquedaVotacion = ''">
+                  <div class="q-pa-md" style="min-width: 300px; max-width: 90vw;">
+                    <q-input v-model="busquedaVotacion" outlined dense autofocus clearable
+                      placeholder="Buscar por nombre..." aria-label="Buscar votación" class="q-mb-sm">
+                      <template #prepend>
+                        <q-icon name="search" />
+                      </template>
+                    </q-input>
+
+                    <q-separator class="q-mb-sm" />
+
+                    <q-list v-if="votacionesFiltradas.length" separator style="max-height: 350px; overflow-y: auto;">
+                      <q-item v-for="votacion in votacionesFiltradas" :key="votacion._id" clickable v-ripple
+                        :active="votacionSeleccionadaId === votacion._id" active-class="bg-blue-1 text-primary"
+                        @click="seleccionarVotacion(votacion._id); menuVotacionesAbierto = false">
+                        <q-item-section>
+                          <q-item-label class="text-weight-medium">
+                            {{ votacion.titulo }}
+                          </q-item-label>
+
+                          <q-item-label caption>
+                            {{ textoEstado(votacion.estado) }}
+                            ·
+                            {{ votacion.institucion || 'Sin institución' }}
+                          </q-item-label>
+                        </q-item-section>
+
+                        <q-item-section side>
+                          <q-chip :color="colorEstado(votacion.estado)" text-color="white" size="sm">
+                            {{ textoEstado(votacion.estado) }}
+                          </q-chip>
+                        </q-item-section>
+                      </q-item>
+                    </q-list>
+
+                    <div v-else class="text-grey-7 text-center q-pa-md">
+                      No se encontraron votaciones.
+                    </div>
+                  </div>
+                </q-menu>
+              </q-btn>
+
+              <div class="text-caption text-grey-7 q-mt-sm">
+                Se muestran las votaciones que aún no finalizaron.
+              </div>
+            </div>
           </q-card-section>
         </q-card>
+
 
         <!-- DETALLE DE VOTACIÓN -->
         <template v-if="votacionActual">
@@ -102,23 +152,13 @@
 
               <q-separator class="q-my-md" />
 
-              <div class="row q-col-gutter-md">
-                <div class="col-12 col-sm-6">
-                  <div class="text-caption text-grey-7">
-                    Fecha de inicio
-                  </div>
-                  <div class="text-body2">
-                    {{ formatearFecha(votacionActual.fechaInicio) }}
-                  </div>
-                </div>
+              <div class="text-subtitle1 text-weight-medium q-mb-sm">
+                Fecha de inicio
+              </div>
 
-                <div class="col-12 col-sm-6">
-                  <div class="text-caption text-grey-7">
-                    Fecha de finalización
-                  </div>
-                  <div class="text-body2">
-                    {{ formatearFecha(votacionActual.fechaFin) }}
-                  </div>
+              <div class="row q-col-gutter-md q-mb-lg">
+                <div class="col-12 col-md-6">
+                  <q-input v-model="formVotacion.fechaInicio" outlined type="datetime-local" label="Fecha de inicio" />
                 </div>
               </div>
 
@@ -139,6 +179,16 @@
                 <q-btn v-if="votacionActual.estado === 'votacion'" color="negative" icon="lock"
                   label="Finalizar votación" unelevated :loading="procesandoEstado"
                   @click="cambiarEstado('finalizar')" />
+
+
+                <!-- VOLVER A PREPARACIÓN -->
+                <q-btn v-if="votacionActual.estado === 'trabajo_mesas'" color="orange" icon="undo"
+                  label="Volver a preparación" unelevated :loading="revirtiendoVotacion" @click="revertirPreparacion" />
+
+                <!-- ELIMINAR VOTACIÓN -->
+                <q-btn v-if="votacionActual.estado === 'preparacion'" color="negative" icon="delete"
+                  label="Eliminar votación" unelevated :loading="eliminandoVotacion" @click="eliminarVotacion" />
+
               </div>
 
               <q-banner v-if="votacionActual.estado === 'preparacion'" rounded class="bg-blue-1 text-blue-10 q-mt-md">
@@ -164,27 +214,51 @@
             </q-card-section>
           </q-card>
 
-          <!-- MATERIALES RELACIONADOS -->
+          <!-- ARCHIVOS ADJUNTOS -->
           <q-card flat bordered class="q-mb-lg">
             <q-card-section>
               <div class="text-h6 q-mb-md">
-                Materiales relacionados
+                Archivos relacionados
               </div>
 
               <div v-if="!votacionActual.materiales?.length" class="text-grey-7">
-                No hay materiales relacionados.
+                No hay archivos adjuntos.
               </div>
 
               <q-list v-else separator>
-                <q-item v-for="material in votacionActual.materiales" :key="material._id || material">
+                <q-item v-for="material in votacionActual.materiales" :key="material._id">
                   <q-item-section avatar>
-                    <q-icon name="description" color="primary" size="28px" />
+                    <q-icon :name="material.tipoArchivo === 'PDF'
+                      ? 'picture_as_pdf'
+                      : material.tipoArchivo === 'Imagen'
+                        ? 'image'
+                        : 'description'" color="primary" size="28px" />
                   </q-item-section>
 
                   <q-item-section>
                     <q-item-label>
-                      {{ material.titulo || 'Material relacionado' }}
+                      {{ material.nombreOriginal }}
                     </q-item-label>
+
+                    <q-item-label caption>
+                      {{ material.tipoArchivo }} ·
+                      {{ (material.tamano / 1024 / 1024).toFixed(2) }} MB
+                    </q-item-label>
+                  </q-item-section>
+
+                  <q-item-section side>
+                    <div class="row q-gutter-xs">
+                      <q-btn v-if="['PDF', 'Imagen'].includes(material.tipoArchivo)" flat round dense color="primary"
+                        icon="visibility" :loading="cargandoMaterialId === material._id"
+                        @click="visualizarMaterial(material)">
+                        <q-tooltip>Visualizar</q-tooltip>
+                      </q-btn>
+
+                      <q-btn flat round dense color="primary" icon="download"
+                        :loading="descargandoMaterialId === material._id" @click="descargarMaterial(material)">
+                        <q-tooltip>Descargar</q-tooltip>
+                      </q-btn>
+                    </div>
                   </q-item-section>
                 </q-item>
               </q-list>
@@ -356,7 +430,7 @@
                         :loading="procesandoMesaId === mesa._id" @click="habilitarCorreccion(mesa)" />
                     </div>
 
-                    
+
 
                     <div v-if="
                       ['preparacion', 'trabajo_mesas'].includes(votacionActual.estado)
@@ -441,32 +515,64 @@
               :disable="modoEdicionVotacion && votacionActual?.estado !== 'preparacion'" class="q-mb-md"
               @update:model-value="cargarDocentes" />
 
-            <q-input v-model="formVotacion.categoria" outlined label="Categoría" maxlength="100" class="q-mb-md" />
-
             <!-- MATERIALES -->
+            <!-- ARCHIVOS ADJUNTOS -->
             <div v-if="!modoEdicionVotacion || votacionActual?.estado === 'preparacion'" class="q-mb-lg">
-              <div class="row items-center justify-between q-mb-sm">
-                <div class="text-subtitle1 text-weight-medium">
-                  Materiales relacionados
+              <div class="text-subtitle1 text-weight-medium q-mb-sm">
+                Archivos relacionados
+              </div>
+
+              <div class="text-caption text-grey-7 q-mb-md">
+                Adjuntá documentos propios de esta votación. Podés seleccionar
+                varios archivos en una misma carga.
+              </div>
+
+              <!-- ARCHIVOS YA GUARDADOS -->
+              <div v-if="modoEdicionVotacion && formVotacion.materialesConservar.length" class="q-mb-md">
+                <div class="text-subtitle2 q-mb-sm">
+                  Archivos actuales
                 </div>
 
-                <q-btn flat dense color="primary" icon="add" label="Publicar material" @click="irAPublicarMaterial" />
+                <q-list bordered separator class="rounded-borders">
+                  <q-item v-for="material in votacionActual.materiales || []" :key="material._id"
+                    v-if="formVotacion.materialesConservar.includes(material._id)">
+                    <q-item-section avatar>
+                      <q-icon :name="material.tipoArchivo === 'PDF'
+                        ? 'picture_as_pdf'
+                        : material.tipoArchivo === 'Imagen'
+                          ? 'image'
+                          : 'description'" color="primary" size="28px" />
+                    </q-item-section>
+
+                    <q-item-section>
+                      <q-item-label>
+                        {{ material.nombreOriginal }}
+                      </q-item-label>
+
+                      <q-item-label caption>
+                        {{ material.tipoArchivo }} ·
+                        {{ (material.tamano / 1024 / 1024).toFixed(2) }} MB
+                      </q-item-label>
+                    </q-item-section>
+
+                    <q-item-section side>
+                      <q-btn flat round dense color="negative" icon="delete"
+                        @click="quitarMaterialExistente(material._id)">
+                        <q-tooltip>Quitar archivo</q-tooltip>
+                      </q-btn>
+                    </q-item-section>
+                  </q-item>
+                </q-list>
               </div>
 
-              <q-input v-model="busquedaMaterial" outlined dense clearable label="Buscar material por nombre"
-                placeholder="Escribí el título del material" class="q-mb-md">
+              <!-- NUEVOS ARCHIVOS -->
+              <q-file v-model="formVotacion.archivosNuevos" outlined multiple clearable use-chips bottom-slots
+                label="Seleccionar archivos" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp"
+                max-file-size="10485760" max-files="10" counter hint="Máximo 10 archivos, de hasta 10 MB cada uno.">
                 <template #prepend>
-                  <q-icon name="search" />
+                  <q-icon name="attach_file" />
                 </template>
-              </q-input>
-
-              <q-select v-model="formVotacion.materiales" :options="materialesFiltrados" option-value="_id"
-                option-label="titulo" emit-value map-options multiple use-chips outlined label="Seleccionar materiales"
-                :loading="cargandoMateriales" hint="Podés seleccionar uno o varios materiales." />
-
-              <div class="text-caption text-grey-7 q-mt-sm">
-                Se muestran los materiales activos disponibles.
-              </div>
+              </q-file>
             </div>
 
             <!-- MESAS INICIALES -->
@@ -654,6 +760,81 @@
       </q-card>
     </q-dialog>
 
+    <!-- VISOR DE ARCHIVOS ADJUNTOS DE LA VOTACIÓN -->
+    <q-dialog v-model="dialogMaterial" maximized @hide="limpiarMaterialPreview">
+      <q-card class="column no-wrap">
+
+        <q-card-section class="row items-center justify-between">
+          <div class="text-subtitle1 text-weight-medium ellipsis">
+            {{ nombreMaterialPreview }}
+          </div>
+
+          <q-btn flat round dense icon="close" v-close-popup>
+            <q-tooltip>Cerrar</q-tooltip>
+          </q-btn>
+        </q-card-section>
+
+        <q-separator />
+
+        <div class="col overflow-auto">
+
+          <!-- PDF -->
+          <iframe v-if="
+            materialPreviewUrl &&
+            tipoMaterialPreview === 'application/pdf'
+          " :src="materialPreviewUrl" style="width: 100%; height: 100%; min-height: 80vh; border: none;"
+            :title="nombreMaterialPreview" />
+
+          <!-- IMAGEN -->
+          <div v-else-if="
+            materialPreviewUrl &&
+            tipoMaterialPreview.startsWith('image/')
+          " class="fit flex flex-center q-pa-md">
+            <img :src="materialPreviewUrl" :alt="nombreMaterialPreview"
+              style="max-width: 100%; max-height: 85vh; object-fit: contain;" />
+          </div>
+
+        </div>
+
+      </q-card>
+    </q-dialog>
+
+    <!-- VISOR DE MATERIAL -->
+    <q-dialog v-model="visorMaterialVisible" maximized transition-show="slide-up" transition-hide="slide-down"
+      @hide="cerrarVisorMaterial">
+      <q-card class="column" style="height: 100vh">
+
+        <q-card-section class="row items-center q-pa-md bg-atd text-white">
+          <q-icon :name="materialActual?.tipoArchivo === 'PDF'
+            ? 'picture_as_pdf'
+            : 'image'" size="24px" class="q-mr-sm" />
+
+          <div class="text-subtitle1 text-weight-bold ellipsis">
+            {{ materialActual?.titulo }}
+          </div>
+
+          <q-space />
+
+          <q-btn flat round icon="close" v-close-popup>
+            <q-tooltip>Cerrar vista previa</q-tooltip>
+          </q-btn>
+        </q-card-section>
+
+        <div class="visor-body">
+
+          <iframe v-if="materialActual?.tipoArchivo === 'PDF' && materialUrl" :src="materialUrl" class="pdf-frame"
+            title="Vista previa del material" />
+
+          <div v-else-if="materialActual?.tipoArchivo === 'Imagen' && materialUrl"
+            class="full-width flex flex-center q-pa-md">
+            <img :src="materialUrl" :alt="materialActual?.titulo"
+              style="max-width: 100%; max-height: 100%; object-fit: contain" />
+          </div>
+
+        </div>
+      </q-card>
+    </q-dialog>
+
   </q-page>
 </template>
 
@@ -679,6 +860,7 @@ const busquedaMaterial = ref('');
 const cargandoInstituciones = ref(false);
 const cargandoMateriales = ref(false);
 const cargandoDocentes = ref(false);
+const institucionDocentesCargada = ref('');
 
 const cargandoInicial = ref(true);
 const cargandoVotaciones = ref(false);
@@ -690,6 +872,60 @@ const error = ref('');
 const votaciones = ref([]);
 const votacionSeleccionadaId = ref(null);
 const votacionActual = ref(null);
+
+const menuVotacionesAbierto = ref(false);
+const busquedaVotacion = ref('');
+
+const revirtiendoVotacion = ref(false);
+const eliminandoVotacion = ref(false);
+
+const votacionesFiltradas = computed(() => {
+  const busqueda = busquedaVotacion.value.trim().toLowerCase();
+
+  if (!busqueda) return votaciones.value;
+
+  return votaciones.value.filter(votacion =>
+    (votacion.titulo || '').toLowerCase().includes(busqueda)
+  );
+});
+
+// Vista previa de materiales
+const visorMaterialVisible = ref(false);
+const materialActual = ref(null);
+const materialUrl = ref(null);
+const cargandoVistaPreviaMaterial = ref(null);
+
+const votacionSeleccionada = computed(() =>
+  votaciones.value.find(
+    votacion => votacion._id === votacionSeleccionadaId.value
+  ) || null
+);
+
+function cerrarVisorMaterial() {
+  if (materialUrl.value) {
+    URL.revokeObjectURL(materialUrl.value);
+    materialUrl.value = null;
+  }
+
+  materialActual.value = null;
+}
+
+
+function filtrarVotaciones(valor, actualizar) {
+  actualizar(() => {
+    const busqueda = (valor || '').trim().toLowerCase();
+
+    if (!busqueda) {
+      votacionesFiltradas.value = votaciones.value;
+      return;
+    }
+
+    votacionesFiltradas.value = votaciones.value.filter(votacion =>
+      (votacion.titulo || '').toLowerCase().includes(busqueda)
+    );
+  });
+}
+
 
 const mesas = ref([]);
 const materiales = ref([]);
@@ -714,6 +950,15 @@ const mesaEditandoId = ref(null);
 const guardandoVotacion = ref(false);
 const guardandoMesa = ref(false);
 
+// Visor de archivos adjuntos de la votación
+const dialogMaterial = ref(false);
+const materialPreviewUrl = ref('');
+const nombreMaterialPreview = ref('');
+const tipoMaterialPreview = ref('');
+
+const cargandoMaterialId = ref(null);
+const descargandoMaterialId = ref(null);
+
 // --------------------------------------------------
 // FORMULARIO DE VOTACIÓN
 // --------------------------------------------------
@@ -721,9 +966,9 @@ const guardandoMesa = ref(false);
 const formVotacionInicial = () => ({
   titulo: '',
   descripcion: '',
-  categoria: 'General',
   institucion: '',
-  materiales: [],
+  archivosNuevos: [],
+  materialesConservar: [],
   puntos: [
     {
       texto: '',
@@ -731,8 +976,7 @@ const formVotacionInicial = () => ({
     }
   ],
   mesasIniciales: [],
-  fechaInicio: fechaLocalMasHoras(1),
-  fechaFin: fechaLocalMasHoras(2)
+  fechaInicio: fechaLocalMasHoras(1)
 });
 
 const formVotacion = ref(formVotacionInicial());
@@ -780,15 +1024,51 @@ function eliminarMesaInicial(index) {
   formVotacion.value.mesasIniciales.splice(index, 1);
 }
 
-const materialesFiltrados = computed(() => {
-  const busqueda = (busquedaMaterial.value || '').trim().toLowerCase();
 
-  if (!busqueda) return materiales.value;
 
-  return materiales.value.filter(material =>
-    (material.titulo || '').toLowerCase().includes(busqueda)
-  );
-});
+const materialesFiltrados = ref([]);
+
+function ordenarMateriales(lista) {
+  return [...lista].sort((a, b) => {
+    const aSeleccionado = formVotacion.value.materiales.includes(a._id);
+    const bSeleccionado = formVotacion.value.materiales.includes(b._id);
+
+    return Number(bSeleccionado) - Number(aSeleccionado);
+  });
+}
+
+function filtrarMateriales(valor, actualizar) {
+  const busqueda = (valor || '').trim().toLowerCase();
+
+  actualizar(() => {
+    const filtrados = materiales.value.filter(material =>
+      (material.titulo || '').toLowerCase().includes(busqueda)
+    );
+
+    materialesFiltrados.value = ordenarMateriales(filtrados);
+  });
+}
+
+function actualizarMaterialesSeleccionados(seleccionados) {
+  formVotacion.value.materiales = seleccionados || [];
+  materialesFiltrados.value = ordenarMateriales(materialesFiltrados.value);
+}
+
+
+function cambiarSeleccionMaterial(id, seleccionado) {
+  const seleccionados = formVotacion.value.materiales;
+
+  if (seleccionado) {
+    if (!seleccionados.includes(id)) {
+      seleccionados.push(id);
+    }
+  } else {
+    formVotacion.value.materiales = seleccionados.filter(
+      materialId => materialId !== id
+    );
+  }
+}
+
 
 async function cargarInstituciones() {
   cargandoInstituciones.value = true;
@@ -976,6 +1256,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   limpiarPDF();
+  limpiarMaterialPreview();
 });
 
 async function cargarDatosIniciales() {
@@ -984,7 +1265,6 @@ async function cargarDatosIniciales() {
   try {
     await Promise.all([
       cargarVotaciones(),
-      cargarMateriales(),
       cargarInstituciones()
     ]);
   } catch (err) {
@@ -1002,7 +1282,11 @@ async function cargarVotaciones() {
   cargandoVotaciones.value = true;
 
   try {
-    const { data } = await api.get('/votaciones');
+    const { data } = await api.get('/votaciones', {
+      params: {
+        excluirFinalizadas: true
+      }
+    });
 
     votaciones.value = normalizarLista(data, 'votaciones');
 
@@ -1038,6 +1322,7 @@ async function cargarMateriales() {
 
     materiales.value = normalizarLista(data, 'materiales')
       .filter(material => material.activo !== false);
+    materialesFiltrados.value = ordenarMateriales(materiales.value);
   } catch (err) {
     mostrarError(mensajeError(err, 'No se pudieron cargar los materiales.'));
   }
@@ -1047,10 +1332,18 @@ async function cargarMateriales() {
 // CARGAR DOCENTES
 // --------------------------------------------------
 
-async function cargarDocentes(institucion) {
-  docentes.value = [];
 
+async function cargarDocentes(institucion) {
   if (!institucion) return;
+
+  // Evitar consultas repetidas si ya tenemos los docentes
+  // de esta misma institución.
+  if (
+    institucionDocentesCargada.value === institucion &&
+    docentes.value.length > 0
+  ) {
+    return;
+  }
 
   cargandoDocentes.value = true;
 
@@ -1066,6 +1359,7 @@ async function cargarDocentes(institucion) {
     });
 
     docentes.value = normalizarLista(data, 'usuarios');
+    institucionDocentesCargada.value = institucion;
 
   } catch (err) {
     mostrarError(
@@ -1076,9 +1370,11 @@ async function cargarDocentes(institucion) {
   }
 }
 
+
 // --------------------------------------------------
 // SELECCIONAR VOTACIÓN
 // --------------------------------------------------
+
 
 async function seleccionarVotacion(id) {
   error.value = '';
@@ -1087,10 +1383,16 @@ async function seleccionarVotacion(id) {
   votacionActual.value = null;
   mesas.value = [];
 
+  // Los docentes se cargarán cuando se necesiten.
+  docentes.value = [];
+  institucionDocentesCargada.value = '';
+
   if (!id) return;
 
   await cargarDetalleVotacion(id);
 }
+
+
 
 async function cargarDetalleVotacion(id) {
   cargandoMesas.value = true;
@@ -1108,12 +1410,6 @@ async function cargarDetalleVotacion(id) {
       'mesas'
     );
 
-    // Cargar los docentes activos de la institución
-    // correspondiente a esta votación.
-    await cargarDocentes(
-      votacionActual.value.institucion
-    );
-
   } catch (err) {
     mostrarError(
       mensajeError(err, 'No se pudo cargar la información de la votación.')
@@ -1122,11 +1418,13 @@ async function cargarDetalleVotacion(id) {
     votacionActual.value = null;
     mesas.value = [];
     docentes.value = [];
+    institucionDocentesCargada.value = '';
 
   } finally {
     cargandoMesas.value = false;
   }
 }
+
 
 async function actualizarDetalle() {
   if (!votacionSeleccionadaId.value) return;
@@ -1159,25 +1457,35 @@ async function abrirEditarVotacion() {
   formVotacion.value = {
     titulo: votacionActual.value.titulo || '',
     descripcion: votacionActual.value.descripcion || '',
-    categoria: votacionActual.value.categoria || 'General',
-    materiales: [],
     institucion: votacionActual.value.institucion || '',
+
+    archivosNuevos: [],
+
+    materialesConservar: (votacionActual.value.materiales || [])
+      .map(material => obtenerId(material))
+      .filter(Boolean),
+
     puntos: (votacionActual.value.puntos || []).map(punto => ({
       _id: punto._id,
       texto: punto.texto || '',
       descripcion: punto.descripcion || ''
     })),
+
     fechaInicio: convertirFechaInput(
       votacionActual.value.fechaInicio
-    ),
-    fechaFin: convertirFechaInput(
-      votacionActual.value.fechaFin
     )
   };
 
   dialogVotacion.value = true;
 
   await cargarDocentes(votacionActual.value.institucion);
+}
+
+function quitarMaterialExistente(materialId) {
+  formVotacion.value.materialesConservar =
+    formVotacion.value.materialesConservar.filter(
+      id => id !== materialId
+    );
 }
 
 function agregarPunto() {
@@ -1211,11 +1519,6 @@ async function guardarVotacion() {
     return;
   }
 
-  if (!form.materiales?.length) {
-    mostrarError('Seleccioná al menos un material relacionado.');
-    return;
-  }
-
   if (!form.puntos?.length) {
     mostrarError('La votación debe tener al menos un punto a tratar.');
     return;
@@ -1245,33 +1548,48 @@ async function guardarVotacion() {
   }
 
   const inicio = new Date(form.fechaInicio);
-  const fin = new Date(form.fechaFin);
 
   if (
     !form.fechaInicio ||
-    !form.fechaFin ||
-    Number.isNaN(inicio.getTime()) ||
-    Number.isNaN(fin.getTime()) ||
-    fin <= inicio
+    Number.isNaN(inicio.getTime())
   ) {
-    mostrarError('Las fechas de la votación no son válidas.');
+    mostrarError('La fecha de inicio no es válida.');
     return;
   }
 
-  const datos = {
-    titulo: textoSeguro(form.titulo).trim(),
-    descripcion: textoSeguro(form.descripcion).trim(),
-    categoria: textoSeguro(form.categoria).trim() || 'General',
-    institucion: form.institucion,
-    materiales: form.materiales,
-    puntos: form.puntos.map(punto => ({
-      ...(punto._id ? { _id: punto._id } : {}),
-      texto: textoSeguro(punto.texto).trim(),
-      descripcion: textoSeguro(punto.descripcion).trim()
-    })),
-    fechaInicio: inicio.toISOString(),
-    fechaFin: fin.toISOString()
-  };
+  const puntos = form.puntos.map(punto => ({
+    ...(punto._id ? { _id: punto._id } : {}),
+    texto: textoSeguro(punto.texto).trim(),
+    descripcion: textoSeguro(punto.descripcion).trim()
+  }));
+
+  const datos = new FormData();
+
+  datos.append('titulo', textoSeguro(form.titulo).trim());
+  datos.append('descripcion', textoSeguro(form.descripcion).trim());
+  datos.append('puntos', JSON.stringify(puntos));
+
+  if (!modoEdicionVotacion.value) {
+    datos.append('institucion', form.institucion);
+    datos.append('fechaInicio', inicio.toISOString());
+  }
+
+  if (
+    modoEdicionVotacion.value &&
+    votacionActual.value.estado === 'preparacion'
+  ) {
+    datos.append('institucion', form.institucion);
+    datos.append('fechaInicio', inicio.toISOString());
+
+    datos.append(
+      'materialesConservar',
+      JSON.stringify(form.materialesConservar)
+    );
+  }
+
+  for (const archivo of form.archivosNuevos || []) {
+    datos.append('archivos', archivo);
+  }
 
   guardandoVotacion.value = true;
 
@@ -1299,7 +1617,9 @@ async function guardarVotacion() {
     const nuevaVotacion = data.votacion;
 
     if (!nuevaVotacion?._id) {
-      throw new Error('La votación se creó, pero no se recibió su identificador.');
+      throw new Error(
+        'La votación se creó, pero no se recibió su identificador.'
+      );
     }
 
     // Crear las mesas iniciales.
@@ -1383,11 +1703,96 @@ async function cambiarEstado(accion) {
   }
 }
 
+
+// --------------------------------------------------
+// VOLVER A PREPARACIÓN
+// --------------------------------------------------
+
+async function revertirPreparacion() {
+  if (!votacionActual.value) return;
+
+  const confirmar = window.confirm(
+    '¿Querés volver esta votación a la etapa de preparación? Se conservarán las mesas, sus integrantes, los puntos asignados y los documentos PDF.'
+  );
+
+  if (!confirmar) return;
+
+  revirtiendoVotacion.value = true;
+  error.value = '';
+  mensaje.value = '';
+
+  try {
+    await api.patch(
+      `/votaciones/${votacionSeleccionadaId.value}/revertir-preparacion`
+    );
+
+    mostrarMensaje(
+      'La votación volvió a la etapa de preparación.'
+    );
+
+    await actualizarDetalle();
+
+  } catch (err) {
+    mostrarError(
+      mensajeError(err, 'No se pudo volver a preparación.')
+    );
+  } finally {
+    revirtiendoVotacion.value = false;
+  }
+}
+
+
+// --------------------------------------------------
+// ELIMINAR VOTACIÓN
+// --------------------------------------------------
+
+async function eliminarVotacion() {
+  if (!votacionActual.value) return;
+
+  const titulo = votacionActual.value.titulo;
+
+  const confirmar = window.confirm(
+    `¿Estás seguro de que querés eliminar la votación "${titulo}"? Se eliminarán también sus mesas, documentos PDF, votos y registros de participación. Esta acción no se puede deshacer.`
+  );
+
+  if (!confirmar) return;
+
+  eliminandoVotacion.value = true;
+  error.value = '';
+  mensaje.value = '';
+
+  try {
+    await api.delete(
+      `/votaciones/${votacionSeleccionadaId.value}`
+    );
+
+    votacionSeleccionadaId.value = null;
+    votacionActual.value = null;
+    mesas.value = [];
+
+    docentes.value = [];
+    institucionDocentesCargada.value = '';
+
+    await cargarVotaciones();
+
+    mostrarMensaje('La votación fue eliminada correctamente.');
+
+  } catch (err) {
+    mostrarError(
+      mensajeError(err, 'No se pudo eliminar la votación.')
+    );
+  } finally {
+    eliminandoVotacion.value = false;
+  }
+}
+
+
 // --------------------------------------------------
 // CREAR MESA
 // --------------------------------------------------
 
-function abrirNuevaMesa() {
+
+async function abrirNuevaMesa() {
   mesaEditandoId.value = null;
 
   formMesa.value = {
@@ -1398,13 +1803,16 @@ function abrirNuevaMesa() {
   };
 
   dialogMesa.value = true;
+
+  await cargarDocentes(votacionActual.value?.institucion);
 }
+
 
 // --------------------------------------------------
 // EDITAR MESA
 // --------------------------------------------------
 
-function abrirEditarMesa(mesa) {
+async function abrirEditarMesa(mesa) {
   mesaEditandoId.value = mesa._id;
 
   formMesa.value = {
@@ -1421,6 +1829,8 @@ function abrirEditarMesa(mesa) {
   };
 
   dialogMesa.value = true;
+
+  await cargarDocentes(votacionActual.value?.institucion);
 }
 
 // --------------------------------------------------
@@ -1634,9 +2044,145 @@ function limpiarPDF() {
 
   nombrePDF.value = '';
 }
+
+// --------------------------------------------------
+// DESCARGAR ARCHIVO ADJUNTO DE LA VOTACIÓN
+// --------------------------------------------------
+
+async function descargarMaterial(material) {
+  const votacionId = votacionActual.value?._id;
+
+  if (!votacionId || !material?._id) return;
+
+  descargandoMaterialId.value = material._id;
+
+  let url = '';
+
+  try {
+    const respuesta = await api.get(
+      `/votaciones/${votacionId}/materiales/${material._id}/descargar`,
+      {
+        responseType: 'blob'
+      }
+    );
+
+    const blob = new Blob(
+      [respuesta.data],
+      { type: material.mimeType || 'application/octet-stream' }
+    );
+
+    url = window.URL.createObjectURL(blob);
+
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = material.nombreOriginal || 'archivo';
+
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+
+  } catch (err) {
+    mostrarError(
+      mensajeError(err, 'No se pudo descargar el archivo.')
+    );
+  } finally {
+    if (url) {
+      window.URL.revokeObjectURL(url);
+    }
+
+    descargandoMaterialId.value = null;
+  }
+}
+
+
+// --------------------------------------------------
+// VISUALIZAR ARCHIVO ADJUNTO DE LA VOTACIÓN
+// --------------------------------------------------
+
+async function visualizarMaterial(material) {
+  const votacionId = votacionActual.value?._id;
+
+  if (!votacionId || !material?._id) return;
+
+  const mimeType = material.mimeType || '';
+
+  if (
+    mimeType !== 'application/pdf' &&
+    !mimeType.startsWith('image/')
+  ) {
+    mostrarError('Este tipo de archivo no admite previsualización.');
+    return;
+  }
+
+  cargandoMaterialId.value = material._id;
+
+  try {
+    const respuesta = await api.get(
+      `/votaciones/${votacionId}/materiales/${material._id}/visualizar`,
+      {
+        responseType: 'blob'
+      }
+    );
+
+    limpiarMaterialPreview();
+
+    const blob = new Blob(
+      [respuesta.data],
+      { type: mimeType }
+    );
+
+    materialPreviewUrl.value =
+      window.URL.createObjectURL(blob);
+
+    nombreMaterialPreview.value =
+      material.nombreOriginal || 'Archivo adjunto';
+
+    tipoMaterialPreview.value = mimeType;
+
+    dialogMaterial.value = true;
+
+  } catch (err) {
+    mostrarError(
+      mensajeError(err, 'No se pudo abrir el archivo.')
+    );
+  } finally {
+    cargandoMaterialId.value = null;
+  }
+}
+
+
+// --------------------------------------------------
+// LIMPIAR VISOR DE ARCHIVOS ADJUNTOS
+// --------------------------------------------------
+
+function limpiarMaterialPreview() {
+  if (materialPreviewUrl.value) {
+    window.URL.revokeObjectURL(materialPreviewUrl.value);
+    materialPreviewUrl.value = '';
+  }
+
+  nombreMaterialPreview.value = '';
+  tipoMaterialPreview.value = '';
+}
 </script>
 
 <style scoped>
+.material-subiendo {
+  animation: materialSubiendo 350ms ease-out;
+}
+
+@keyframes materialSubiendo {
+  from {
+    opacity: 0.4;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .page-container {
   max-width: 1200px;
   margin: 0 auto;

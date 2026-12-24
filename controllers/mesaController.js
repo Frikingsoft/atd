@@ -161,16 +161,9 @@ export const crearMesa = async (req, res) => {
 
 
 // 2. LISTAR MESAS DE UNA VOTACIÓN
+
 export const listarMesas = async (req, res) => {
     try {
-        const usuario = await Usuario.findById(req.user.id);
-
-        if (!usuario || usuario.estado !== 'activo') {
-            return res.status(403).json({
-                mensaje: 'Usuario no autorizado'
-            });
-        }
-
         const { votacionId } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(votacionId)) {
@@ -179,20 +172,48 @@ export const listarMesas = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacion(
-            votacionId,
-            usuario
-        );
+        // Obtener únicamente los datos necesarios para validar el acceso.
+        const usuario = await Usuario.findById(req.user.id)
+            .select('rol estado institucion')
+            .lean();
 
-        if (!votacion) {
+        if (!usuario || usuario.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'Usuario no autorizado'
+            });
+        }
+
+        // Comprobar que la votación exista y que el usuario pueda acceder.
+        const filtroVotacion = {
+            _id: votacionId
+        };
+
+        if (usuario.rol !== 'admin') {
+            if (!usuario.institucion) {
+                return res.status(400).json({
+                    mensaje: 'El usuario no tiene una institución asignada'
+                });
+            }
+
+            filtroVotacion.institucion = usuario.institucion;
+        }
+
+        const votacionExiste = await Votacion.exists(filtroVotacion);
+
+        if (!votacionExiste) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
 
+        // Traer solamente los campos que necesita la administración.
         const mesas = await Mesa.find({ votacionId })
+            .select(
+                'nombre descripcion integrantes puntosAsignados documentoPDF pdfBloqueado'
+            )
             .populate('integrantes', 'nombre apellido email')
-            .sort({ nombre: 1 });
+            .sort({ nombre: 1 })
+            .lean();
 
         return res.status(200).json({
             total: mesas.length,
@@ -207,6 +228,7 @@ export const listarMesas = async (req, res) => {
         });
     }
 };
+
 
 
 // 3. CONSULTAR UNA MESA
