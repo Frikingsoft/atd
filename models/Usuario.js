@@ -48,6 +48,17 @@ const usuarioSchema = new mongoose.Schema({
     fechaRegistro: {
         type: Date,
         default: Date.now
+    },
+    emailVerificationToken: {
+        type: String,
+        select: false,
+        default: null,
+        index: true
+    },
+    emailVerificationExpires: {
+        type: Date,
+        select: false,
+        default: null
     }
 });
 
