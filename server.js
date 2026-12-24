@@ -5,7 +5,7 @@ import cors from 'cors';
 import usuarioRoutes from './routes/usuarioRoutes.js';
 import materialRoutes from './routes/materialRoutes.js';
 import debateRoutes from './routes/debateRoutes.js';
-
+import helmet from "helmet"
 import connectDB from './config/database.js';
 import authRoutes from './routes/authRoutes.js';
 import votacionRoutes from './routes/votacionRoutes.js';
@@ -22,7 +22,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
+app.use(helmet())
 // Ruta principal
 app.get('/', (req, res) => {
     res.json({
