@@ -7,12 +7,6 @@ import Voto from '../models/Voto.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const carpetaVotaciones = path.join(
-    process.cwd(),
-    'uploads',
-    'votaciones'
-);
-
 // Convertir campos JSON recibidos mediante FormData.
 const interpretarJSON = (valor, valorPorDefecto = undefined) => {
     if (valor === undefined || valor === null || valor === '') {
@@ -128,50 +122,6 @@ const validarAdministrador = async (req, res) => {
     }
 
     return usuario;
-};
-
-// Los campos de FormData que contienen arrays u objetos
-// llegan como texto y deben convertirse nuevamente a JSON.
-const parsearJSON = (valor, valorPorDefecto = undefined) => {
-    if (valor === undefined || valor === null || valor === '') {
-        return valorPorDefecto;
-    }
-
-    if (typeof valor !== 'string') {
-        return valor;
-    }
-
-    try {
-        return JSON.parse(valor);
-    } catch {
-        return null;
-    }
-};
-
-// Convierte los archivos recibidos por Multer en documentos
-// compatibles con el subdocumento materiales de Votacion.
-const prepararArchivos = (archivos = []) => {
-    return archivos.map(archivo => {
-        const extension = path.extname(archivo.originalname).toLowerCase();
-
-        return {
-            nombreOriginal: archivo.originalname,
-            nombreAlmacenado: archivo.filename,
-            archivoUrl: '',
-            ubicacionArchivo: archivo.path,
-            tipoArchivo: obtenerTipoArchivo(extension),
-            mimeType: archivo.mimetype,
-            extension: extension.replace('.', ''),
-            tamano: archivo.size
-        };
-    });
-};
-
-const asignarUrlsMateriales = (votacion) => {
-    for (const material of votacion.materiales) {
-        material.archivoUrl =
-            `/api/votaciones/${votacion._id}/materiales/${material._id}/descargar`;
-    }
 };
 
 const validarPuntos = (puntos) => {
@@ -335,13 +285,17 @@ export const listarVotaciones = async (req, res) => {
         const filtros = {};
 
         if (usuario.rol !== 'admin') {
-            if (!usuario.institucion) {
-                return res.status(400).json({
-                    mensaje: 'El usuario no tiene una institución asignada'
-                });
-            }
-
-            filtros.institucion = usuario.institucion;
+            // Los usuarios comunes ven:
+            // - Las votaciones de su institución.
+            // - Todas las votaciones finalizadas.
+            filtros.$or = usuario.institucion
+                ? [
+                    { institucion: usuario.institucion },
+                    { estado: 'finalizada' }
+                ]
+                : [
+                    { estado: 'finalizada' }
+                ];
         } else if (institucion) {
             filtros.institucion = institucion;
         }
@@ -374,7 +328,6 @@ export const listarVotaciones = async (req, res) => {
 
 
 // 3. CONSULTAR UNA VOTACIÓN
-
 export const obtenerVotacion = async (req, res) => {
     try {
         const { id } = req.params;
@@ -395,19 +348,7 @@ export const obtenerVotacion = async (req, res) => {
             });
         }
 
-        const filtro = { _id: id };
-
-        if (usuario.rol !== 'admin') {
-            if (!usuario.institucion) {
-                return res.status(404).json({
-                    mensaje: 'Votación no encontrada'
-                });
-            }
-
-            filtro.institucion = usuario.institucion;
-        }
-
-        const votacion = await Votacion.findOne(filtro)
+        const votacion = await Votacion.findById(id)
             .select(
                 'titulo descripcion institucion materiales puntos estado fechaInicio creador createdAt updatedAt'
             )
@@ -415,6 +356,18 @@ export const obtenerVotacion = async (req, res) => {
             .lean();
 
         if (!votacion) {
+            return res.status(404).json({
+                mensaje: 'Votación no encontrada'
+            });
+        }
+
+        // Las votaciones no finalizadas siguen siendo privadas
+        // para los usuarios de otras instituciones.
+        if (
+            usuario.rol !== 'admin' &&
+            votacion.estado !== 'finalizada' &&
+            String(votacion.institucion) !== String(usuario.institucion)
+        ) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
@@ -845,11 +798,28 @@ export const iniciarTrabajoMesas = async (req, res) => {
             }
         }
 
-        if (puntosSinAsignar.length > 0 || puntosDuplicados.length > 0) {
+        const idsPuntosValidos = new Set(
+            votacion.puntos.map(punto => punto._id.toString())
+        );
+
+        const puntosInvalidos = [];
+
+        for (const idPunto of asignaciones.keys()) {
+            if (!idsPuntosValidos.has(idPunto)) {
+                puntosInvalidos.push(idPunto);
+            }
+        }
+
+        if (
+            puntosSinAsignar.length > 0 ||
+            puntosDuplicados.length > 0 ||
+            puntosInvalidos.length > 0
+        ) {
             return res.status(400).json({
                 mensaje: 'No se puede iniciar el trabajo de mesas porque hay puntos pendientes de asignación',
                 puntosSinAsignar,
-                puntosDuplicados
+                puntosDuplicados,
+                puntosInvalidos
             });
         }
 
@@ -995,12 +965,12 @@ export const iniciarVotacion = async (req, res) => {
 
         const ahora = new Date();
 
-if (ahora < votacion.fechaInicio) {
-    return res.status(400).json({
-        mensaje: 'La votación no puede iniciarse antes de la fecha establecida',
-        fechaInicio: votacion.fechaInicio
-    });
-}
+        if (ahora < votacion.fechaInicio) {
+            return res.status(400).json({
+                mensaje: 'La votación no puede iniciarse antes de la fecha establecida',
+                fechaInicio: votacion.fechaInicio
+            });
+        }
 
         // =========================================
         // 5. INICIAR LA VOTACIÓN GENERAL.
@@ -1117,7 +1087,7 @@ export const obtenerResultados = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaUsuario(id, usuario);
+        const votacion = await Votacion.findById(id);
 
         if (!votacion) {
             return res.status(404).json({
@@ -1352,70 +1322,31 @@ export const eliminarVotacion = async (req, res) => {
     }
 };
 
+// DESCARGAR UN MATERIAL DE UNA VOTACIÓN
 export const descargarMaterialVotacion = async (req, res) => {
     try {
-        const { id, materialId } = req.params;
+        const resultado = await obtenerMaterialAutorizado(req, res);
 
-        if (
-            !mongoose.Types.ObjectId.isValid(id) ||
-            !mongoose.Types.ObjectId.isValid(materialId)
-        ) {
-            return res.status(400).json({
-                mensaje: 'Identificador inválido'
-            });
-        }
+        if (!resultado) return;
 
-        const usuario = await obtenerUsuario(req.user.id);
+        const { material, ruta } = resultado;
 
-        if (!usuario || usuario.estado !== 'activo') {
-            return res.status(403).json({
-                mensaje: 'Usuario no autorizado'
-            });
-        }
-
-        const votacion = await obtenerVotacionParaUsuario(id, usuario);
-
-        if (!votacion) {
-            return res.status(404).json({
-                mensaje: 'Votación no encontrada'
-            });
-        }
-
-        const material = votacion.materiales.id(materialId);
-
-        if (!material || !material.ubicacionArchivo) {
-            return res.status(404).json({
-                mensaje: 'Archivo no encontrado'
-            });
-        }
-
-        const verEnNavegador = req.query.ver === 'true';
-
-        res.setHeader(
-            'Content-Type',
-            material.mimeType
-        );
-
-        res.setHeader(
-            'Content-Disposition',
-            `${verEnNavegador ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(material.nombreOriginal)}`
-        );
-
-        return res.sendFile(
-            path.resolve(material.ubicacionArchivo),
+        return res.download(
+            ruta,
+            material.nombreOriginal,
             error => {
                 if (error && !res.headersSent) {
-                    console.error('Error al enviar archivo:', error);
+                    console.error('Error al descargar material:', error);
 
                     res.status(500).json({
-                        mensaje: 'Error al enviar el archivo'
+                        mensaje: 'Error al descargar el archivo'
                     });
                 }
             }
         );
 
     } catch (error) {
-        console.error('Error al descargar material:', error);
+        console.error('Error al descargar material de votación:', error);
 
         return res.status(500).json({
             mensaje: 'Error al obtener el archivo'
@@ -1472,7 +1403,8 @@ const obtenerMaterialAutorizado = async (req, res) => {
         return null;
     }
 
-    const votacion = await obtenerVotacionParaUsuario(id, usuario);
+    // Buscar la votación sin aplicar todavía el filtro institucional.
+    const votacion = await Votacion.findById(id);
 
     if (!votacion) {
         res.status(404).json({
@@ -1481,6 +1413,19 @@ const obtenerMaterialAutorizado = async (req, res) => {
         return null;
     }
 
+    // Las votaciones no finalizadas siguen siendo privadas
+    // para usuarios de otras instituciones.
+    if (
+        votacion.estado !== 'finalizada' &&
+        String(votacion.institucion) !== String(usuario.institucion)
+    ) {
+        res.status(404).json({
+            mensaje: 'Votación no encontrada'
+        });
+        return null;
+    }
+
+    // Los materiales pertenecen a la propia votación.
     const material = votacion.materiales.id(materialId);
 
     if (!material) {
@@ -1501,7 +1446,6 @@ const obtenerMaterialAutorizado = async (req, res) => {
 
     return { material, ruta };
 };
-
 
 // VISUALIZAR UN MATERIAL
 export const visualizarMaterialVotacion = async (req, res) => {

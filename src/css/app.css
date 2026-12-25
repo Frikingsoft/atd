@@ -1,1 +1,14 @@
 /* app global css */
+/* Mensajes exitosos */
+.notificacion-exito {
+  border-color: #c3e6cb;
+  background-color: #d4edda !important;
+  color: #155724 !important;
+}
+
+/* Mensajes de error */
+.notificacion-error {
+  border-color: #f5c6cb;
+  background-color: #f8d7da !important;
+  color: #721c24 !important;
+}

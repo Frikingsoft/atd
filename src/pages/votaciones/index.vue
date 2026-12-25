@@ -123,15 +123,6 @@
                   {{ formatearFecha(votacionSeleccionada.fechaInicio) }}
                 </div>
               </div>
-
-              <div class="col-12 col-sm-6">
-                <div class="text-caption text-grey-7">
-                  Fecha de finalización
-                </div>
-                <div class="text-body2 text-weight-medium">
-                  {{ formatearFecha(votacionSeleccionada.fechaFin) }}
-                </div>
-              </div>
             </div>
           </q-card>
 
@@ -152,11 +143,14 @@
 
                   <div class="col" style="min-width: 0">
                     <div class="text-body2 text-weight-medium text-atd ellipsis">
-                      {{ material.titulo }}
+                      {{ material.nombreOriginal || material.titulo || 'Archivo sin nombre' }}
                     </div>
 
-                    <div v-if="material.descripcion" class="text-caption text-grey-7">
-                      {{ material.descripcion }}
+                    <div class="text-caption text-grey-7">
+                      {{ material.extension?.toUpperCase() || material.tipoArchivo }}
+                      <span v-if="material.tamano">
+                        · {{ (material.tamano / 1024 / 1024).toFixed(2) }} MB
+                      </span>
                     </div>
 
                     <div class="text-caption text-grey-6">
@@ -521,7 +515,7 @@
                 </div>
 
                 <div class="col-auto text-body2 text-weight-bold text-atd">
-                  {{ totalVotos }}
+                  {{ totalVotosEmitidos }}
                 </div>
               </div>
             </template>
@@ -613,6 +607,7 @@ const authStore = useAuthStore();
 
 const votaciones = ref([]);
 const votacionSeleccionada = ref(null);
+const totalVotosEmitidos = ref(0);
 
 const mesas = ref([]);
 const participacion = ref(null);
@@ -916,7 +911,13 @@ async function cargarDetalleVotacion(id) {
   try {
     const { data } = await api.get(`/votaciones/${id}`);
 
+    console.log('RESPUESTA COMPLETA DE LA VOTACIÓN:', data);
+
     const votacion = data.votacion || data;
+
+    console.log('VOTACIÓN RECIBIDA:', votacion);
+    console.log('MATERIALES RECIBIDOS:', votacion.materiales);
+    console.log('CANTIDAD DE MATERIALES:', votacion.materiales?.length);
 
     votacion.estadoLabel = normalizarEstado(votacion.estado);
 
@@ -1019,6 +1020,7 @@ async function cargarResultados() {
 
   if (votacionSeleccionada.value.estado !== 'finalizada') {
     resultados.value = [];
+    totalVotosEmitidos.value = 0;
     return;
   }
 
@@ -1029,44 +1031,34 @@ async function cargarResultados() {
       `/votaciones/${id}/resultados`
     );
 
-    const fuente = data.resultados || data;
+    // El backend devuelve un array de resultados.
+    const fuente = Array.isArray(data.resultados)
+      ? data.resultados
+      : [];
 
+    // Buscamos cada opción por su identificador.
     resultados.value = opcionesVoto.map(op => {
-      const resultado = fuente[op.valor];
-
-      let cantidad = 0;
-      let porcentaje = 0;
-
-      if (typeof resultado === 'number') {
-        cantidad = resultado;
-      } else if (resultado && typeof resultado === 'object') {
-        cantidad = Number(
-          resultado.cantidad ??
-          resultado.total ??
-          resultado.votos ??
-          0
-        );
-
-        porcentaje = Number(resultado.porcentaje ?? 0);
-      }
-
-      if (!porcentaje && data.totalVotos > 0) {
-        porcentaje = Number(
-          ((cantidad / data.totalVotos) * 100).toFixed(2)
-        );
-      }
+      const resultado = fuente.find(
+        item => item.opcionId === op.valor
+      );
 
       return {
         ...op,
-        cantidad,
-        porcentaje
+        cantidad: Number(resultado?.cantidadVotos ?? 0),
+        porcentaje: Number(resultado?.porcentaje ?? 0)
       };
     });
+
+    // Total informado directamente por el backend.
+    totalVotosEmitidos.value = Number(
+      data.totalVotosEmitidos ?? 0
+    );
 
   } catch (error) {
     console.error('Error al cargar resultados:', error);
 
     resultados.value = [];
+    totalVotosEmitidos.value = 0;
 
     mostrarMensaje(
       error.response?.data?.mensaje ||
@@ -1279,6 +1271,10 @@ function cerrarVisor() {
 // --------------------------------------------------
 
 function obtenerMimeMaterial(material) {
+  if (material.mimeType) {
+    return material.mimeType;
+  }
+
   const tipos = {
     PDF: 'application/pdf',
     Word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -1290,30 +1286,26 @@ function obtenerMimeMaterial(material) {
 }
 
 function obtenerNombreArchivo(material) {
-  const extensiones = {
-    PDF: '.pdf',
-    Word: '.docx',
-    Excel: '.xlsx',
-    Imagen: '.jpg'
-  };
-
-  const titulo = (material.titulo || 'material')
-    .replace(/[\\/:*?"<>|]/g, '_')
-    .trim();
-
-  return `${titulo}${extensiones[material.tipoArchivo] || ''}`;
+  return material.nombreOriginal ||
+    `material.${material.extension || 'bin'}`;
 }
 
 async function obtenerArchivoMaterial(material) {
+  const votacionId = votacionSeleccionada.value?._id;
+
+  if (!votacionId || !material?._id) {
+    throw new Error('No se pudo identificar la votación o el material.');
+  }
+
   const { data } = await api.get(
-    `/materiales/${material._id}/descargar`,
+    `/votaciones/${votacionId}/materiales/${material._id}/descargar`,
     {
       responseType: 'blob'
     }
   );
 
   return new Blob([data], {
-    type: data.type || obtenerMimeMaterial(material)
+    type: material.mimeType || obtenerMimeMaterial(material)
   });
 }
 
@@ -1328,14 +1320,27 @@ async function visualizarMaterial(material) {
     return;
   }
 
+  const votacionId = votacionSeleccionada.value?._id;
+
+  if (!votacionId) return;
+
   cargandoMaterial.value = material._id;
 
   try {
-    const archivo = await obtenerArchivoMaterial(material);
+    const { data } = await api.get(
+      `/votaciones/${votacionId}/materiales/${material._id}/visualizar`,
+      {
+        responseType: 'blob'
+      }
+    );
 
     if (materialUrl.value) {
       URL.revokeObjectURL(materialUrl.value);
     }
+
+    const archivo = new Blob([data], {
+      type: material.mimeType || obtenerMimeMaterial(material)
+    });
 
     materialUrl.value = URL.createObjectURL(archivo);
     materialActual.value = material;

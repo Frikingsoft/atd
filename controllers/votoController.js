@@ -78,15 +78,12 @@ export const registrarVoto = async (req, res) => {
             });
         }
 
-        // Verificar fechas
+        // Verificar fecha de inicio
         const ahora = new Date();
 
-        if (
-            ahora < new Date(votacion.fechaInicio) ||
-            ahora >= new Date(votacion.fechaFin)
-        ) {
+        if (ahora < new Date(votacion.fechaInicio)) {
             return res.status(400).json({
-                mensaje: 'La votación se encuentra fuera del período habilitado.'
+                mensaje: 'La votación todavía no está habilitada para recibir votos.'
             });
         }
 
@@ -146,7 +143,7 @@ export const listarMisVotos = async (req, res) => {
         })
             .populate({
                 path: 'votacionIdFK',
-                select: 'titulo descripcion institucion estado fechaInicio fechaFin'
+                select: 'titulo descripcion institucion estado fechaInicio'
             })
             .sort({ fechaVoto: -1 });
 
@@ -278,7 +275,6 @@ export const obtenerParticipacion = async (req, res) => {
             });
         }
 
-        // Verificar usuario autenticado y activo
         const usuario = await Usuario.findById(req.user.id);
 
         if (!usuario || usuario.estado !== 'activo') {
@@ -287,32 +283,34 @@ export const obtenerParticipacion = async (req, res) => {
             });
         }
 
-        if (!usuario.institucion) {
-            return res.status(403).json({
-                mensaje: 'El usuario no tiene una institución asignada.'
+        // Primero buscamos la votación sin filtrar por institución.
+        const votacion = await Votacion.findById(votacionId)
+            .select('_id titulo estado institucion');
+
+        if (!votacion) {
+            return res.status(404).json({
+                mensaje: 'La votación no existe.'
             });
         }
 
-        // La votación debe pertenecer a la institución del usuario
-        const votacion = await Votacion.findOne({
-            _id: votacionId,
-            institucion: usuario.institucion
-        }).select('_id titulo estado');
-
-        if (!votacion) {
+        // Si todavía no finalizó, solo puede consultarla su institución.
+        if (
+            votacion.estado !== 'finalizada' &&
+            String(votacion.institucion) !== String(usuario.institucion)
+        ) {
             return res.status(404).json({
                 mensaje: 'La votación no existe o no pertenece a tu institución.'
             });
         }
 
-        // Cantidad de docentes activos habilitados para votar
+        // La participación siempre se calcula sobre la institución
+        // a la que pertenece la votación, no sobre la del visitante.
         const totalDocentes = await Usuario.countDocuments({
-            institucion: usuario.institucion,
+            institucion: votacion.institucion,
             rol: 'docente',
             estado: 'activo'
         });
 
-        // Cantidad de participaciones registradas
         const totalVotaron = await ParticipacionVoto.countDocuments({
             votacionIdFK: votacion._id
         });
