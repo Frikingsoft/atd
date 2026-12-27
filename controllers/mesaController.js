@@ -242,6 +242,20 @@ export const obtenerMesa = async (req, res) => {
             });
         }
 
+        // Comprobar que ningún docente pertenezca a otra mesa
+        // de esta misma votación.
+        const docentesEnOtrasMesas = await Mesa.find({
+            votacionId: votacion._id,
+            integrantes: { $in: idsIntegrantes }
+        }).select('nombre integrantes');
+
+        if (docentesEnOtrasMesas.length > 0) {
+            return res.status(409).json({
+                mensaje: 'Uno o más docentes ya pertenecen a otra mesa de esta votación.',
+                mesas: docentesEnOtrasMesas.map(mesa => mesa.nombre)
+            });
+        }
+
         const resultado = await obtenerMesaInstitucional(
             req.params.id,
             usuario
@@ -399,6 +413,19 @@ export const editarMesa = async (req, res) => {
             if (docentesValidados.length !== idsIntegrantes.length) {
                 return res.status(400).json({
                     mensaje: 'Todos los integrantes deben ser docentes activos de la institución de la votación'
+                });
+            }
+
+            const docentesEnOtrasMesas = await Mesa.find({
+                votacionId: mesa.votacionId,
+                _id: { $ne: mesa._id },
+                integrantes: { $in: idsIntegrantes }
+            }).select('nombre integrantes');
+
+            if (docentesEnOtrasMesas.length > 0) {
+                return res.status(409).json({
+                    mensaje: 'Uno o más docentes ya pertenecen a otra mesa de esta votación.',
+                    mesas: docentesEnOtrasMesas.map(mesa => mesa.nombre)
                 });
             }
         }

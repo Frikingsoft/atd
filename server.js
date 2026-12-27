@@ -13,6 +13,10 @@ import eventoRoutes from './routes/eventoRoutes.js';
 import novedadRoutes from './routes/novedadRoutes.js';
 import votoRoutes from './routes/votoRoutes.js';
 import mesaRoutes from './routes/mesaRoutes.js';
+import mesaPermanenteRoutes from './routes/mesaPermanenteRoutes.js';
+import {
+    inicializarMesasPermanentes
+} from './controllers/mesaPermanenteController.js';
 
 dotenv.config();
 
@@ -40,11 +44,14 @@ app.use('/api/eventos', eventoRoutes);
 app.use('/api/novedades', novedadRoutes);
 app.use('/api/votos', votoRoutes);
 app.use('/api/mesas', mesaRoutes);
+app.use('/api/mesas-permanentes', mesaPermanenteRoutes);
 
 // Iniciar servidor
 const startServer = async () => {
     try {
         await connectDB();
+
+        await inicializarMesasPermanentes();
 
         const PORT = process.env.PORT || 3000;
 

@@ -6,7 +6,8 @@ import {
     obtenerUsuario,
     editarUsuario,
     cambiarRol,
-    cambiarEstado
+    cambiarEstado,
+    buscarDocentesActivos
 } from '../controllers/usuarioController.js';
 
 import {
@@ -24,6 +25,9 @@ router.get('/instituciones', listarInstituciones);
 
 // Listar usuarios.
 router.get('/', listarUsuarios);
+
+// Buscar docentes activos para asignarlos a Mesas Permanentes.
+router.get('/docentes-activos', buscarDocentesActivos);
 
 // Buscar usuario por ID.
 router.get('/:id', obtenerUsuario);

@@ -50,38 +50,83 @@
 
       <template v-else>
 
-        <!-- Selector de votación -->
-        <div class="row q-col-gutter-md items-center q-mb-lg">
-          <div class="col-12 col-md-7">
-            <q-select v-model="votacionSeleccionada" :options="votaciones" option-label="titulo"
-              label="Seleccionar votación" outlined dense emit-value="false" :loading="cargando"
-              :disable="!votaciones.length" @update:model-value="seleccionarVotacion">
-              <template v-slot:prepend>
-                <q-icon name="ballot" />
-              </template>
+        <!-- Filtros y selector de votación -->
+        <div class="q-mb-lg">
 
-              <template v-slot:option="scope">
-                <q-item v-bind="scope.itemProps">
-                  <q-item-section>
-                    <q-item-label>
-                      {{ scope.opt.titulo }}
-                    </q-item-label>
-                    <q-item-label caption>
-                      {{ scope.opt.estadoLabel }}
-                    </q-item-label>
-                  </q-item-section>
-                </q-item>
-              </template>
-            </q-select>
+          <div class="row q-col-gutter-md items-center q-mb-md">
+
+            <!-- Buscar por nombre -->
+            <div class="col-12 col-md-4">
+              <q-input v-model="busquedaVotacion" outlined dense clearable label="Buscar votación por nombre"
+                placeholder="Escribí el nombre...">
+                <template v-slot:prepend>
+                  <q-icon name="search" />
+                </template>
+              </q-input>
+            </div>
+
+            <!-- Filtrar por institución -->
+            <div class="col-12 col-md-4">
+              <q-select v-model="filtroInstitucion" :options="opcionesInstitucion" outlined dense clearable emit-value
+                map-options label="Filtrar por institución">
+                <template v-slot:prepend>
+                  <q-icon name="account_balance" />
+                </template>
+              </q-select>
+            </div>
+
+            <!-- Filtrar por estado -->
+            <div class="col-12 col-md-4">
+              <q-select v-model="filtroEstado" :options="opcionesEstado" outlined dense clearable emit-value map-options
+                label="Filtrar por estado">
+                <template v-slot:prepend>
+                  <q-icon name="filter_list" />
+                </template>
+              </q-select>
+            </div>
+
           </div>
+
+          <!-- Selector -->
+          <div class="row items-center">
+            <div class="col-12 col-md-7">
+              <q-select v-model="votacionSeleccionada" :options="votacionesFiltradas" option-label="titulo"
+                label="Seleccionar votación" outlined dense :loading="cargando" :disable="!votacionesFiltradas.length"
+                @update:model-value="seleccionarVotacion">
+                <template v-slot:prepend>
+                  <q-icon name="ballot" />
+                </template>
+
+                <template v-slot:option="scope">
+                  <q-item v-bind="scope.itemProps">
+                    <q-item-section>
+                      <q-item-label>
+                        {{ scope.opt.titulo }}
+                      </q-item-label>
+
+                      <q-item-label caption>
+                        {{ scope.opt.institucion }} · {{ scope.opt.estadoLabel }}
+                      </q-item-label>
+                    </q-item-section>
+                  </q-item>
+                </template>
+              </q-select>
+            </div>
+
+            <div class="col-auto q-ml-md text-caption text-grey-7">
+              {{ votacionesFiltradas.length }}
+              {{ votacionesFiltradas.length === 1 ? 'votación encontrada' : 'votaciones encontradas' }}
+            </div>
+          </div>
+
         </div>
 
         <!-- Sin votaciones -->
-        <div v-if="!votaciones.length" class="text-center q-pa-xl text-grey-7">
+        <div v-if="!votacionesFiltradas.length" class="text-center q-pa-xl text-grey-7">
           <q-icon name="how_to_vote" size="64px" color="grey-4" class="q-mb-md" />
 
           <div class="text-body1">
-            No hay votaciones disponibles para tu institución.
+            No se encontraron votaciones con los filtros seleccionados.
           </div>
         </div>
 
@@ -107,7 +152,7 @@
                   <q-badge :color="estadoColor(votacionSeleccionada.estado)"
                     :label="votacionSeleccionada.estadoLabel" />
 
-                  <q-badge color="grey-3" text-color="grey-8" :label="votacionSeleccionada.categoria || 'General'" />
+                  <q-badge color="grey-3" text-color="grey-8" :label="votacionSeleccionada.institucion" />
                 </div>
               </div>
             </div>
@@ -609,6 +654,109 @@ const votaciones = ref([]);
 const votacionSeleccionada = ref(null);
 const totalVotosEmitidos = ref(0);
 
+// --------------------------------------------------
+// FILTROS DE VOTACIONES
+// --------------------------------------------------
+
+const busquedaVotacion = ref('');
+const filtroInstitucion = ref(null);
+const filtroEstado = ref(null);
+
+// Instituciones presentes en las votaciones disponibles.
+const opcionesInstitucion = computed(() => {
+  const instituciones = [
+    ...new Set(
+      votaciones.value
+        .map(votacion => votacion.institucion)
+        .filter(Boolean)
+    )
+  ];
+
+  return [
+    {
+      label: 'Todas las instituciones',
+      value: ''
+    },
+    ...instituciones
+      .sort((a, b) => a.localeCompare(b, 'es'))
+      .map(institucion => ({
+        label: institucion,
+        value: institucion
+      }))
+  ];
+});
+
+// Los administradores pueden filtrar por las cuatro etapas.
+// Los docentes solamente por las tres etapas posteriores a preparación.
+const opcionesEstado = computed(() => {
+  const opciones = [
+    {
+      label: 'Todos los estados',
+      value: ''
+    },
+    {
+      label: 'Trabajo de mesas',
+      value: 'trabajo_mesas'
+    },
+    {
+      label: 'Votación',
+      value: 'votacion'
+    },
+    {
+      label: 'Finalizada',
+      value: 'finalizada'
+    }
+  ];
+
+  if (rolUsuario.value === 'admin') {
+    opciones.splice(1, 0, {
+      label: 'Preparación',
+      value: 'preparacion'
+    });
+  }
+
+  return opciones;
+});
+
+// Lista filtrada que utiliza el selector.
+const votacionesFiltradas = computed(() => {
+  let lista = [...votaciones.value];
+
+  // Búsqueda por nombre, sin distinguir mayúsculas ni tildes.
+  if (busquedaVotacion.value?.trim()) {
+    const busqueda = busquedaVotacion.value
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    lista = lista.filter(votacion => {
+      const titulo = (votacion.titulo || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+      return titulo.includes(busqueda);
+    });
+  }
+
+  // Institución.
+  if (filtroInstitucion.value) {
+    lista = lista.filter(
+      votacion => votacion.institucion === filtroInstitucion.value
+    );
+  }
+
+  // Estado.
+  if (filtroEstado.value) {
+    lista = lista.filter(
+      votacion => votacion.estado === filtroEstado.value
+    );
+  }
+
+  return lista;
+});
+
 const mesas = ref([]);
 const participacion = ref(null);
 const resultados = ref([]);
@@ -839,19 +987,19 @@ async function cargarVotaciones() {
       estadoLabel: normalizarEstado(votacion.estado)
     }));
 
-    if (!votaciones.value.length) {
+    if (!votacionesFiltradas.value.length) {
       votacionSeleccionada.value = null;
       return;
     }
 
     const idUrl = route.query.votacionId;
 
-    const seleccionada = votaciones.value.find(
+    const seleccionada = votacionesFiltradas.value.find(
       v => String(v._id) === String(idUrl)
     );
 
     votacionSeleccionada.value =
-      seleccionada || votaciones.value[0];
+      seleccionada || votacionesFiltradas.value[0];
 
     await seleccionarVotacion(votacionSeleccionada.value);
 
@@ -1408,6 +1556,49 @@ function cerrarVisorMaterial() {
 async function cargarDatos() {
   await cargarVotaciones();
 }
+
+// --------------------------------------------------
+// ACTUALIZAR SELECCIÓN AL CAMBIAR LOS FILTROS
+// --------------------------------------------------
+
+watch(
+  [busquedaVotacion, filtroInstitucion, filtroEstado],
+  async () => {
+    const lista = votacionesFiltradas.value;
+
+    const idActual = votacionSeleccionada.value?._id;
+
+    // Si la votación seleccionada sigue apareciendo, no hacer nada.
+    const seleccionActual = lista.find(
+      votacion => String(votacion._id) === String(idActual)
+    );
+
+    if (seleccionActual) return;
+
+    // Seleccionar la primera coincidencia.
+    const nuevaSeleccion = lista[0] || null;
+
+    votacionSeleccionada.value = nuevaSeleccion;
+
+    if (nuevaSeleccion) {
+      await seleccionarVotacion(nuevaSeleccion);
+    } else {
+      // No hay coincidencias: limpiar la información anterior.
+      mesas.value = [];
+      participacion.value = null;
+      resultados.value = [];
+      misVotos.value = [];
+      votoSeleccionado.value = null;
+
+      router.replace({
+        query: {
+          ...route.query,
+          votacionId: undefined
+        }
+      });
+    }
+  }
+);
 
 // --------------------------------------------------
 // CICLO DE VIDA

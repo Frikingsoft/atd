@@ -7,6 +7,25 @@ const puedeGestionar = (evento, usuario) =>
   evento.creadoPorFK.toString() === usuario.id.toString() ||
   usuario.rol === 'admin';
 
+
+const filtroEventosVisibles = () => ({
+  $or: [
+    { votacionFK: null },
+    { votacionFK: { $exists: false } },
+    {
+      $and: [
+        { votacionFK: { $ne: null } },
+        {
+          $or: [
+            { fechaFin: null },
+            { fechaFin: { $gt: new Date() } }
+          ]
+        }
+      ]
+    }
+  ]
+});
+
 // CREAR EVENTO
 export const crearEvento = async (req, res) => {
   try {
@@ -84,8 +103,14 @@ export const listarEventos = async (req, res) => {
     if (modalidad) filtros.modalidad = modalidad;
     if (subsistema) filtros.subsistema = subsistema;
 
-    const eventos = await Evento.find(filtros)
+    const eventos = await Evento.find({
+      $and: [
+        filtros,
+        filtroEventosVisibles()
+      ]
+    })
       .populate('creadoPorFK', 'nombre apellido')
+      .populate('votacionFK', 'titulo descripcion estado institucion')
       .sort({ fecha: 1 });
 
     return res.status(200).json({
@@ -113,9 +138,14 @@ export const obtenerProximosEventos = async (req, res) => {
     const ahora = new Date();
 
     const eventos = await Evento.find({
-      $or: [
-        { fecha: { $gte: ahora } },
-        { fechaFin: { $gte: ahora } }
+      $and: [
+        {
+          $or: [
+            { fecha: { $gte: ahora } },
+            { fechaFin: { $gt: ahora } }
+          ]
+        },
+        filtroEventosVisibles()
       ]
     })
       .populate('creadoPorFK', 'nombre apellido')

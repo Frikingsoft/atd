@@ -6,6 +6,15 @@ import ParticipacionVoto from '../models/ParticipacionVoto.js';
 import Voto from '../models/Voto.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import Novedad from '../models/Novedad.js';
+import Evento from '../models/Evento.js';
+
+// Corregir nombres de archivos recibidos por Multer.
+const corregirNombreArchivo = (nombre) => {
+    if (!nombre) return nombre;
+
+    return Buffer.from(nombre, 'latin1').toString('utf8');
+};
 
 // Convertir campos JSON recibidos mediante FormData.
 const interpretarJSON = (valor, valorPorDefecto = undefined) => {
@@ -58,10 +67,14 @@ const obtenerTipoArchivo = (extension) => {
 // Convertir los archivos recibidos por Multer a documentos del modelo.
 const prepararMateriales = (archivos = []) => {
     return archivos.map(archivo => {
-        const extension = path.extname(archivo.originalname).toLowerCase();
+        const nombreOriginal = corregirNombreArchivo(
+            archivo.originalname
+        );
+
+        const extension = path.extname(nombreOriginal).toLowerCase();
 
         return {
-            nombreOriginal: archivo.originalname,
+            nombreOriginal,
             nombreAlmacenado: archivo.filename,
             archivoUrl: '',
             ubicacionArchivo: archivo.path,
@@ -99,6 +112,90 @@ const actualizarUrlsMateriales = (votacion) => {
             `/api/votaciones/${votacion._id}/materiales/${material._id}/descargar`;
     }
 };
+
+// Crear o actualizar el evento asociado a una votación.
+const sincronizarEventoVotacion = async (votacion, administrador) => {
+    try {
+        const datosEvento = {
+            titulo: votacion.titulo,
+            descripcion: votacion.descripcion || '',
+            fecha: votacion.fechaInicio,
+            lugar: '',
+            modalidad: null,
+            tipo: 'votacion',
+            subsistema: null,
+            institucion: votacion.institucion,
+            creadoPorFK: administrador?._id || votacion.creador
+        };
+
+        // Si la votación está finalizada, el evento vence
+        // a las 00:00 del día siguiente.
+        if (votacion.estado === 'finalizada') {
+            const fechaVencimiento = new Date();
+            fechaVencimiento.setHours(24, 0, 0, 0);
+            datosEvento.fechaFin = fechaVencimiento;
+        } else {
+            datosEvento.fechaFin = null;
+        }
+
+        await Evento.findOneAndUpdate(
+            { votacionFK: votacion._id },
+            {
+                $set: datosEvento,
+                $setOnInsert: {
+                    votacionFK: votacion._id
+                }
+            },
+            {
+                new: true,
+                upsert: true,
+                runValidators: true,
+                setDefaultsOnInsert: true
+            }
+        );
+
+        return true;
+
+    } catch (error) {
+        console.error(
+            `Error al sincronizar el evento de la votación ${votacion._id}:`,
+            error
+        );
+
+        return false;
+    }
+};
+
+const crearNovedadCambioEtapa = async (
+    votacion,
+    administrador,
+    titulo,
+    contenido
+) => {
+    try {
+        await Novedad.create({
+            titulo,
+            contenido,
+            fechaEvento: new Date(),
+            enlaceAccion: '/votaciones',
+            textoEnlace: 'Consultar votación',
+            votacionFK: votacion._id,
+            creadoPorFK: administrador._id,
+            publicada: true
+        });
+
+        return true;
+
+    } catch (error) {
+        console.error(
+            `La votación ${votacion._id} cambió de etapa, pero no se pudo generar la novedad:`,
+            error
+        );
+
+        return false;
+    }
+};
+
 
 const obtenerUsuario = async (usuarioId) => {
     return Usuario.findById(usuarioId).select(
@@ -248,9 +345,16 @@ export const crearVotacion = async (req, res) => {
 
         await votacion.save();
 
+        const eventoSincronizado = await sincronizarEventoVotacion(
+            votacion,
+            administrador
+        );
+
+
         return res.status(201).json({
             mensaje: 'Votación creada correctamente',
-            votacion
+            votacion,
+            eventoSincronizado
         });
 
     } catch (error) {
@@ -705,6 +809,11 @@ export const editarVotacion = async (req, res) => {
 
         await votacion.save();
 
+        const eventoSincronizado = await sincronizarEventoVotacion(
+            votacion,
+            administrador
+        );
+
         // Solo borrar los archivos antiguos después de guardar correctamente.
         await eliminarArchivosFisicos(rutasParaEliminar);
 
@@ -712,7 +821,8 @@ export const editarVotacion = async (req, res) => {
 
         return res.status(200).json({
             mensaje: 'Votación actualizada correctamente',
-            votacion
+            votacion,
+            eventoSincronizado
         });
 
     } catch (error) {
@@ -823,13 +933,29 @@ export const iniciarTrabajoMesas = async (req, res) => {
             });
         }
 
+
         votacion.estado = 'trabajo_mesas';
         await votacion.save();
 
+        const eventoSincronizado = await sincronizarEventoVotacion(
+            votacion,
+            administrador
+        );
+
+        const novedadCreada = await crearNovedadCambioEtapa(
+            votacion,
+            administrador,
+            `Comenzó el trabajo de mesas: ${votacion.titulo}`,
+            `La votación de ${votacion.institucion} pasó a la etapa de trabajo de mesas. Los integrantes de las mesas ya pueden trabajar en los puntos asignados y presentar sus documentos.`
+        );
+
         return res.status(200).json({
             mensaje: 'Se inició el trabajo de las mesas',
-            votacion
+            votacion,
+            novedadCreada,
+            eventoSincronizado
         });
+
 
     } catch (error) {
         console.error('Error al iniciar trabajo de mesas:', error);
@@ -976,13 +1102,29 @@ export const iniciarVotacion = async (req, res) => {
         // 5. INICIAR LA VOTACIÓN GENERAL.
         // =========================================
 
+
         votacion.estado = 'votacion';
         await votacion.save();
 
+        const eventoSincronizado = await sincronizarEventoVotacion(
+            votacion,
+            administrador
+        );
+
+        const novedadCreada = await crearNovedadCambioEtapa(
+            votacion,
+            administrador,
+            `Votación habilitada: ${votacion.titulo}`,
+            `La votación de ${votacion.institucion} ya se encuentra habilitada para recibir votos. Los docentes de la institución pueden ingresar y registrar su participación.`
+        );
+
         return res.status(200).json({
             mensaje: 'La votación general fue habilitada correctamente',
-            votacion
+            votacion,
+            novedadCreada,
+            eventoSincronizado
         });
+
 
     } catch (error) {
         console.error('Error al iniciar votación general:', error);
@@ -1049,15 +1191,30 @@ export const finalizarVotacion = async (req, res) => {
             });
         }
 
+
         votacion.estado = 'finalizada';
         await votacion.save();
+
+        const eventoSincronizado = await sincronizarEventoVotacion(
+            votacion,
+            administrador
+        );
+
+        const novedadCreada = await crearNovedadCambioEtapa(
+            votacion,
+            administrador,
+            `Finalizó la votación: ${votacion.titulo}`,
+            `La votación de ${votacion.institucion} ha finalizado. Los resultados ya se encuentran disponibles para su consulta.`
+        );
 
         return res.status(200).json({
             mensaje: 'Votación finalizada correctamente',
             votacion,
             totalDocentes,
-            totalParticipantes
+            totalParticipantes,
+            novedadCreada
         });
+
 
     } catch (error) {
         console.error('Error al finalizar votación:', error);
@@ -1286,6 +1443,10 @@ export const eliminarVotacion = async (req, res) => {
                 _id: votacion._id
             }).session(session);
         });
+
+        await Evento.deleteOne({
+            votacionFK: votacion._id
+        }).session(session);
 
         // Una vez confirmada la eliminación en MongoDB,
         // eliminar los archivos físicos de los PDF.

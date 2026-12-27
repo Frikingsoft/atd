@@ -24,15 +24,25 @@ const tiposPermitidos = {
     'image/webp': 'Imagen'
 };
 
+function corregirNombreArchivo(nombre) {
+    if (!nombre) return nombre;
+
+    return Buffer.from(nombre, 'latin1').toString('utf8');
+}
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, uploadPath);
     },
 
     filename: (req, file, cb) => {
-        const extension = path.extname(file.originalname).toLowerCase();
+        const nombreOriginal = corregirNombreArchivo(file.originalname);
+        const extension = path.extname(nombreOriginal).toLowerCase();
 
         const nombre = `${Date.now()}-${crypto.randomUUID()}${extension}`;
+
+        // Guardamos el nombre corregido para utilizarlo posteriormente.
+        file.nombreOriginalCorregido = nombreOriginal;
 
         cb(null, nombre);
     }

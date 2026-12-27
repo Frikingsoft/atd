@@ -32,6 +32,14 @@ const novedadSchema = new mongoose.Schema({
     default: ''
   },
 
+  // Referencia a la votación que generó la novedad.
+  // Es opcional para mantener la compatibilidad con novedades anteriores.
+  votacionFK: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Votacion',
+    default: null
+  },
+
   creadoPorFK: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Usuario',
@@ -47,10 +55,9 @@ const novedadSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Índice para el filtro frecuente de novedades publicadas
 novedadSchema.index({ publicada: 1, createdAt: -1 });
-
 novedadSchema.index({ creadoPorFK: 1 });
+novedadSchema.index({ votacionFK: 1 });
 
 const Novedad = mongoose.model('Novedad', novedadSchema);
 

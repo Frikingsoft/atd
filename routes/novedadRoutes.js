@@ -14,24 +14,16 @@ import { protegerRuta } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.use(protegerRuta);
-
-// Listar novedades publicadas
+// Listado público: cualquier visitante puede consultar las novedades publicadas.
 router.get('/', listarNovedades);
 
-// Crear novedad
+// A partir de aquí, las demás operaciones requieren autenticación.
+router.use(protegerRuta);
+
 router.post('/', crearNovedad);
-
-// Consultar novedad
 router.get('/:id', obtenerNovedad);
-
-// Editar novedad
 router.put('/:id', editarNovedad);
-
-// Publicar novedad
 router.patch('/:id/publicar', publicarNovedad);
-
-// Eliminar novedad
 router.delete('/:id', eliminarNovedad);
 
 export default router;

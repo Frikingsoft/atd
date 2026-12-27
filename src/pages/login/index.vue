@@ -15,19 +15,11 @@
       <!-- Formulario -->
       <q-form @submit.prevent="onSubmit" class="q-gutter-y-lg">
         <!-- Input Correo Electrónico -->
-        <q-input
-          v-model="email"
-          label="Correo electrónico"
-          type="email"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[
+        <q-input v-model="email" label="Correo electrónico" type="email" outlined bg-color="blue-1" color="primary"
+          class="input-custom" :rules="[
             (val) => !!val || 'El correo es obligatorio',
             (val) => /.+@.+\..+/.test(val) || 'Correo inválido',
-          ]"
-        >
+          ]">
           <template v-slot:prepend>
             <!-- Icono con fondo azul simulado -->
             <div class="icono-input flex flex-center">
@@ -37,52 +29,33 @@
         </q-input>
 
         <!-- Input Contraseña -->
-        <q-input
-          v-model="password"
-          label="Contraseña"
-          :type="isPwd ? 'password' : 'text'"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[(val) => !!val || 'La contraseña es obligatoria']"
-        >
+        <q-input v-model="password" label="Contraseña" :type="isPwd ? 'password' : 'text'" outlined bg-color="blue-1"
+          color="primary" class="input-custom" :rules="[(val) => !!val || 'La contraseña es obligatoria']">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="lock" color="white" size="20px" />
             </div>
           </template>
           <template v-slot:append>
-            <q-icon
-              :name="isPwd ? 'visibility_off' : 'visibility'"
-              class="cursor-pointer text-grey-6"
-              @click="isPwd = !isPwd"
-            />
+            <q-icon :name="isPwd ? 'visibility_off' : 'visibility'" class="cursor-pointer text-grey-6"
+              @click="isPwd = !isPwd" />
           </template>
         </q-input>
         <div v-if="errorLogin" class="text-negative text-center">
           {{ errorLogin }}
         </div>
         <!-- Botón de Ingresar -->
-        <q-btn
-          label="INGRESAR AL SISTEMA"
-          type="submit"
-          color="primary"
-          class="full-width btn-login text-weight-bold q-mt-xl"
-          rounded
-          unelevated
-          size="lg"
-          :loading="cargando"
-          :disable="cargando"
-        />
+        <q-btn label="INGRESAR AL SISTEMA" type="submit" color="primary"
+          class="full-width btn-login text-weight-bold q-mt-xl" rounded unelevated size="lg" :loading="cargando"
+          :disable="cargando" />
       </q-form>
 
       <!-- Enlace a Registro -->
       <div class="text-center q-mt-xl text-subtitle1 text-grey-8">
         ¿No tienes cuenta?
-        <a href="/registro" class="texto-titulo text-weight-bold enlace-registro">
+        <router-link to="/registro" class="texto-titulo text-weight-bold enlace-registro">
           Regístrate aquí
-        </a>
+        </router-link>
       </div>
     </q-card>
   </q-page>
@@ -133,13 +106,16 @@ const onSubmit = async () => {
    ========================================= */
 .login-card {
   width: 100%;
-  max-width: 550px; /* Hace el cuadro más grande */
-  border-radius: 24px; /* Bordes bien redondeados */
+  max-width: 550px;
+  /* Hace el cuadro más grande */
+  border-radius: 24px;
+  /* Bordes bien redondeados */
   background-color: #ffffff;
 }
 
 .texto-titulo {
-  color: #101d3d; /* El azul oscuro de tu paleta */
+  color: #101d3d;
+  /* El azul oscuro de tu paleta */
 }
 
 /* =========================================
@@ -156,7 +132,8 @@ const onSubmit = async () => {
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  margin-left: -8px; /* Lo pega un poco al borde */
+  margin-left: -8px;
+  /* Lo pega un poco al borde */
   margin-right: 8px;
 }
 

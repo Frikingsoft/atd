@@ -53,11 +53,12 @@ export const crearNovedad = async (req, res) => {
 };
 
 // LISTAR NOVEDADES
+
 export const listarNovedades = async (req, res) => {
   try {
     const incluirBorradores =
       req.query.incluirBorradores === 'true' &&
-      req.user.rol === 'admin';
+      req.user?.rol === 'admin';
 
     const filtros = incluirBorradores
       ? {}
@@ -73,12 +74,15 @@ export const listarNovedades = async (req, res) => {
     });
 
   } catch (error) {
+    console.error('Error al listar las novedades:', error);
+
     return res.status(500).json({
       mensaje: 'Error al listar las novedades',
       error: error.message
     });
   }
 };
+
 
 // OBTENER UNA NOVEDAD
 export const obtenerNovedad = async (req, res) => {

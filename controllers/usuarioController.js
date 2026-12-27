@@ -350,3 +350,49 @@ export const cambiarEstado = async (req, res) => {
         });
     }
 };
+
+
+// BUSCAR DOCENTES ACTIVOS PARA MESAS PERMANENTES
+export const buscarDocentesActivos = async (req, res) => {
+    try {
+        const busqueda = (req.query.busqueda || '').trim();
+
+        const filtro = {
+            rol: 'docente',
+            estado: 'activo'
+        };
+
+        if (busqueda) {
+            const regex = new RegExp(
+                busqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+                'i'
+            );
+
+            filtro.$or = [
+                { nombre: regex },
+                { apellido: regex },
+                { email: regex },
+                { cedula: regex }
+            ];
+        }
+
+        const docentes = await Usuario.find(filtro)
+            .select('nombre apellido email cedula institucion departamento')
+            .sort({
+                apellido: 1,
+                nombre: 1
+            })
+            .limit(30);
+
+        return res.status(200).json({
+            docentes
+        });
+
+    } catch (error) {
+        console.error('Error al buscar docentes activos:', error);
+
+        return res.status(500).json({
+            mensaje: 'Error al buscar docentes'
+        });
+    }
+};

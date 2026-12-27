@@ -65,12 +65,11 @@ export default defineRouter(() => {
     if (
       (
         to.path.startsWith('/administracion') ||
-        to.path.startsWith('/votaciones/administrar')
+        to.path.startsWith('/votaciones/administrar') ||
+        to.path.startsWith('/mesas-permanentes')
       ) &&
       authStore.usuario?.rol !== 'admin'
-    ) {
-      return '/';
-    }
+    ) return '/';
 
     return true;
   });

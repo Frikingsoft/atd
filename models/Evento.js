@@ -33,7 +33,7 @@ const eventoSchema = new mongoose.Schema({
     modalidad: {
         type: String,
         enum: ['presencial', 'virtual', 'hibrida'],
-        required: true
+        default: null
     },
 
     tipo: {
@@ -45,7 +45,20 @@ const eventoSchema = new mongoose.Schema({
     subsistema: {
         type: String,
         enum: ['General', 'Primaria', 'Secundaria', 'Técnica'],
-        required: true
+        default: null
+    },
+
+    institucion: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+
+    // Relación con la votación, cuando el evento corresponde a una.
+    votacionFK: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Votacion',
+        default: null
     },
 
     creadoPorFK: {
@@ -58,11 +71,19 @@ const eventoSchema = new mongoose.Schema({
     timestamps: true
 });
 
-// Índice para consultar próximos eventos por fecha
 eventoSchema.index({ fecha: 1 });
-
-// Índice para filtrar eventos por subsistema
 eventoSchema.index({ subsistema: 1, fecha: 1 });
+
+// Una votación no puede tener más de un evento asociado.
+eventoSchema.index(
+    { votacionFK: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            votacionFK: { $type: 'objectId' }
+        }
+    }
+);
 
 const Evento = mongoose.model('Evento', eventoSchema);
 

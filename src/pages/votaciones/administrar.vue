@@ -30,11 +30,10 @@
 
       <template v-else>
 
-        <!-- SELECTOR DE VOTACIÓN -->
-
-        <!-- SELECTOR DE VOTACIÓN -->
+        <!-- FILTROS Y SELECTOR DE VOTACIÓN -->
         <q-card flat bordered class="q-mb-lg">
           <q-card-section>
+
             <div class="row items-center justify-between q-mb-md">
               <div class="text-h6">
                 Seleccionar votación
@@ -45,38 +44,87 @@
               </q-btn>
             </div>
 
+            <!-- FILTROS INDEPENDIENTES -->
+            <div class="row q-col-gutter-md q-mb-md">
+
+              <!-- BUSCAR POR NOMBRE -->
+              <div class="col-12 col-md-4">
+                <q-input v-model="busquedaVotacion" outlined dense clearable label="Buscar por nombre"
+                  placeholder="Escribí el nombre...">
+                  <template #prepend>
+                    <q-icon name="search" />
+                  </template>
+                </q-input>
+              </div>
+
+              <!-- FILTRAR POR INSTITUCIÓN -->
+              <div class="col-12 col-md-4">
+                <q-select v-model="filtroInstitucion" :options="opcionesInstitucionFiltro" emit-value map-options
+                  outlined dense clearable label="Institución">
+                  <template #prepend>
+                    <q-icon name="account_balance" />
+                  </template>
+                </q-select>
+              </div>
+
+              <!-- FILTRAR POR ESTADO -->
+              <div class="col-12 col-md-4">
+                <q-select v-model="filtroEstado" :options="[
+                  { label: 'Todos los estados', value: '' },
+                  ...opcionesEstado
+                ]" emit-value map-options outlined dense clearable label="Estado">
+                  <template #prepend>
+                    <q-icon name="filter_list" />
+                  </template>
+                </q-select>
+              </div>
+
+            </div>
+
+            <!-- LIMPIAR FILTROS -->
+            <div class="row justify-end q-mb-md">
+              <q-btn flat dense color="primary" icon="restart_alt" label="Limpiar filtros" @click="
+                busquedaVotacion = '';
+              filtroInstitucion = '';
+              filtroEstado = '';
+              " />
+            </div>
+
+            <q-separator class="q-mb-md" />
+
+            <!-- SELECTOR DE VOTACIÓN -->
+            <div class="text-subtitle2 q-mb-sm">
+              Votación seleccionada
+            </div>
+
             <div v-if="!votaciones.length" class="text-grey-7">
-              Todavía no hay votaciones creadas.
+              No hay votaciones disponibles para editar.
             </div>
 
             <div v-else>
               <q-btn outline color="primary" class="full-width" align="between" no-caps
-                :label="votacionSeleccionada?.titulo || 'Seleccionar votación'" icon-right="arrow_drop_down">
-                <q-menu v-model="menuVotacionesAbierto" anchor="bottom left" self="top left" fit
-                  @show="busquedaVotacion = ''">
-                  <div class="q-pa-md" style="min-width: 300px; max-width: 90vw;">
-                    <q-input v-model="busquedaVotacion" outlined dense autofocus clearable
-                      placeholder="Buscar por nombre..." aria-label="Buscar votación" class="q-mb-sm">
-                      <template #prepend>
-                        <q-icon name="search" />
-                      </template>
-                    </q-input>
-
-                    <q-separator class="q-mb-sm" />
+                :label="votacionSeleccionada?.titulo || 'Seleccionar votación'" icon-right="arrow_drop_down"
+                :disable="!votacionesFiltradas.length">
+                <q-menu v-model="menuVotacionesAbierto" anchor="bottom left" self="top left" fit>
+                  <div class="q-pa-md" style="min-width: 320px; max-width: 90vw;">
 
                     <q-list v-if="votacionesFiltradas.length" separator style="max-height: 350px; overflow-y: auto;">
                       <q-item v-for="votacion in votacionesFiltradas" :key="votacion._id" clickable v-ripple
-                        :active="votacionSeleccionadaId === votacion._id" active-class="bg-blue-1 text-primary"
-                        @click="seleccionarVotacion(votacion._id); menuVotacionesAbierto = false">
+                        :active="votacionSeleccionadaId === votacion._id" active-class="bg-blue-1 text-primary" @click="
+                          seleccionarVotacion(votacion._id);
+                        menuVotacionesAbierto = false;
+                        ">
                         <q-item-section>
                           <q-item-label class="text-weight-medium">
                             {{ votacion.titulo }}
                           </q-item-label>
 
                           <q-item-label caption>
-                            {{ textoEstado(votacion.estado) }}
-                            ·
                             {{ votacion.institucion || 'Sin institución' }}
+                          </q-item-label>
+
+                          <q-item-label caption>
+                            {{ textoEstado(votacion.estado) }}
                           </q-item-label>
                         </q-item-section>
 
@@ -89,16 +137,22 @@
                     </q-list>
 
                     <div v-else class="text-grey-7 text-center q-pa-md">
-                      No se encontraron votaciones.
+                      No se encontraron votaciones con esos filtros.
                     </div>
+
                   </div>
                 </q-menu>
               </q-btn>
 
               <div class="text-caption text-grey-7 q-mt-sm">
-                Se muestran todas las votaciones, incluidas las finalizadas.
+                {{ votacionesFiltradas.length }}
+                {{ votacionesFiltradas.length === 1
+                  ? 'votación encontrada'
+                  : 'votaciones encontradas'
+                }}
               </div>
             </div>
+
           </q-card-section>
         </q-card>
 
@@ -142,10 +196,8 @@
               </div>
 
               <div class="row q-gutter-sm q-mt-md">
-                <q-btn v-if="['preparacion', 'trabajo_mesas'].includes(votacionActual.estado)" color="primary"
-                  icon="edit" :label="votacionActual.estado === 'preparacion'
-                    ? 'Editar Información'
-                    : 'Agregar puntos'" unelevated @click="abrirEditarVotacion" />
+                <q-btn v-if="votacionActual.estado === 'preparacion'" color="primary" icon="edit"
+                  label="Editar información" unelevated @click="abrirEditarVotacion" />
 
                 <q-btn v-if="votacionActual.estado === 'preparacion'" color="secondary" icon="groups"
                   label="Iniciar trabajo de mesas" unelevated :loading="procesandoEstado"
@@ -277,10 +329,10 @@
                     </div>
 
                     <q-linear-progress rounded size="16px" :value="opcion.porcentaje / 100" :color="opcion.opcionId === 'favor'
-                        ? 'positive'
-                        : opcion.opcionId === 'contra'
-                          ? 'negative'
-                          : 'grey-6'
+                      ? 'positive'
+                      : opcion.opcionId === 'contra'
+                        ? 'negative'
+                        : 'grey-6'
                       " track-color="grey-3" />
                   </div>
                 </q-card-section>
@@ -306,9 +358,8 @@
                   Puntos a tratar
                 </div>
 
-                <q-chip color="primary" text-color="white">
-                  {{ votacionActual.puntos?.length || 0 }} puntos
-                </q-chip>
+                <q-btn v-if="['preparacion', 'trabajo_mesas'].includes(votacionActual.estado)" color="primary"
+                  icon="edit" label="Editar Puntos" @click="abrirEditarPuntos" />
               </div>
 
               <div v-if="!votacionActual.puntos?.length" class="text-grey-7">
@@ -351,8 +402,8 @@
                   </div>
                 </div>
 
-                <q-btn v-if="['preparacion', 'trabajo_mesas'].includes(votacionActual.estado)" color="primary"
-                  icon="add" label="Crear mesa" unelevated @click="abrirNuevaMesa" />
+                <q-btn v-if="votacionActual.estado === 'preparacion'" color="primary" icon="edit" label="Crear Mesa"
+                  unelevated @click="abrirEditarMesas" />
               </div>
 
               <div v-if="cargandoMesas" class="text-center q-pa-lg">
@@ -713,50 +764,53 @@
             </div>
 
             <!-- PUNTOS -->
-            <div class="row items-center justify-between q-mb-md">
-              <div class="text-subtitle1 text-weight-medium">
-                Puntos a tratar
-              </div>
-
-              <q-btn v-if="
-                !modoEdicionVotacion ||
-                ['preparacion', 'trabajo_mesas'].includes(votacionActual?.estado)
-              " outline color="primary" icon="add" label="Agregar punto" @click="agregarPunto" />
-            </div>
-
-            <q-banner v-if="modoEdicionVotacion && mesas.length" rounded class="bg-orange-1 text-orange-10 q-mb-md">
-              Esta votación ya tiene mesas creadas. Los puntos no se
-              pueden modificar desde este formulario para evitar afectar
-              las asignaciones existentes.
-            </q-banner>
-
-            <q-card v-for="(punto, index) in formVotacion.puntos" :key="index" flat bordered class="q-mb-md">
-              <q-card-section>
-                <div class="row items-center justify-between q-mb-sm">
-                  <div class="text-subtitle2">
-                    Punto {{ index + 1 }}
-                  </div>
-
-                  <q-btn v-if="
-                    !modoEdicionVotacion ||
-                    (
-                      votacionActual?.estado === 'preparacion' &&
-                      !puntoEstaAsignado(punto._id)
-                    )
-                  " flat round dense icon="delete" color="negative" @click="eliminarPunto(index)" />
+            <template v-if="!modoEdicionVotacion">
+              <div class="row items-center justify-between q-mb-md">
+                <div class="text-subtitle1 text-weight-medium">
+                  Puntos a tratar
                 </div>
 
-                <q-input v-model="punto.texto" outlined dense label="Texto del punto" maxlength="500"
-                  :disable="modoEdicionVotacion && mesas.length > 0" class="q-mb-sm" />
+                <q-btn v-if="
+                  !modoEdicionVotacion ||
+                  ['preparacion', 'trabajo_mesas'].includes(votacionActual?.estado)
+                " outline color="primary" icon="add" label="Agregar punto" @click="agregarPunto" />
+              </div>
 
-                <q-input v-model="punto.descripcion" outlined dense type="textarea" autogrow
-                  label="Descripción (opcional)" maxlength="2000" :disable="modoEdicionVotacion && mesas.length > 0" />
-              </q-card-section>
-            </q-card>
+              <q-banner v-if="modoEdicionVotacion && mesas.length" rounded class="bg-orange-1 text-orange-10 q-mb-md">
+                Esta votación ya tiene mesas creadas. Los puntos no se
+                pueden modificar desde este formulario para evitar afectar
+                las asignaciones existentes.
+              </q-banner>
 
-            <div v-if="!formVotacion.puntos.length" class="text-grey-7 q-pa-md">
-              Agregá al menos un punto a tratar.
-            </div>
+              <q-card v-for="(punto, index) in formVotacion.puntos" :key="index" flat bordered class="q-mb-md">
+                <q-card-section>
+                  <div class="row items-center justify-between q-mb-sm">
+                    <div class="text-subtitle2">
+                      Punto {{ index + 1 }}
+                    </div>
+
+                    <q-btn v-if="
+                      !modoEdicionVotacion ||
+                      (
+                        votacionActual?.estado === 'preparacion' &&
+                        !puntoEstaAsignado(punto._id)
+                      )
+                    " flat round dense icon="delete" color="negative" @click="eliminarPunto(index)" />
+                  </div>
+
+                  <q-input v-model="punto.texto" outlined dense label="Texto del punto" maxlength="500"
+                    :disable="modoEdicionVotacion && mesas.length > 0" class="q-mb-sm" />
+
+                  <q-input v-model="punto.descripcion" outlined dense type="textarea" autogrow
+                    label="Descripción (opcional)" maxlength="2000"
+                    :disable="modoEdicionVotacion && mesas.length > 0" />
+                </q-card-section>
+              </q-card>
+
+              <div v-if="!formVotacion.puntos.length" class="text-grey-7 q-pa-md">
+                Agregá al menos un punto a tratar.
+              </div>
+            </template>
 
           </div>
         </q-card-section>
@@ -769,6 +823,98 @@
           <q-btn color="primary" unelevated :label="modoEdicionVotacion ? 'Guardar cambios' : 'Crear votación'"
             :loading="guardandoVotacion" @click="guardarVotacion" />
         </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- DIÁLOGO EDITAR PUNTOS -->
+    <q-dialog v-model="dialogPuntos" persistent>
+      <q-card style="width: 750px; max-width: 95vw">
+
+        <q-card-section class="row items-center justify-between">
+          <div>
+            <div class="text-h6">
+              Editar puntos
+            </div>
+
+            <div class="text-caption text-grey-7">
+              {{ votacionActual?.titulo }}
+            </div>
+          </div>
+
+          <q-btn flat round dense icon="close" v-close-popup />
+        </q-card-section>
+
+        <q-separator />
+
+        <q-card-section class="scroll" style="max-height: 65vh">
+
+          <div class="row items-center justify-between q-mb-md">
+            <div class="text-subtitle1 text-weight-medium">
+              Puntos a tratar
+            </div>
+
+            <q-btn outline color="primary" icon="add" label="Agregar punto" @click="agregarPunto" />
+          </div>
+
+          <q-banner v-if="mesas.length" rounded class="bg-orange-1 text-orange-10 q-mb-md">
+            Los puntos asignados a mesas no pueden eliminarse.
+
+            <template v-if="votacionActual?.estado === 'trabajo_mesas'">
+              Los puntos existentes tampoco pueden modificarse.
+              Solamente podés agregar nuevos puntos.
+            </template>
+          </q-banner>
+
+          <q-card v-for="(punto, index) in formVotacion.puntos" :key="punto._id || `nuevo-${index}`" flat bordered
+            class="q-mb-md">
+            <q-card-section>
+
+              <div class="row items-center justify-between q-mb-sm">
+                <div class="text-subtitle2">
+                  Punto {{ index + 1 }}
+                </div>
+
+                <q-btn v-if="
+                  votacionActual?.estado === 'preparacion' &&
+                  !puntoEstaAsignado(punto._id)
+                " flat round dense icon="delete" color="negative" @click="eliminarPunto(index)">
+                  <q-tooltip>Eliminar punto</q-tooltip>
+                </q-btn>
+              </div>
+
+              <q-input v-model="punto.texto" outlined dense label="Texto del punto" maxlength="500" class="q-mb-sm"
+                :disable="Boolean(punto._id) &&
+                  (
+                    votacionActual?.estado === 'trabajo_mesas' ||
+                    (votacionActual?.estado === 'preparacion' && mesas.length > 0)
+                  )
+                  " />
+
+              <q-input v-model="punto.descripcion" outlined dense type="textarea" autogrow
+                label="Descripción (opcional)" maxlength="2000" :disable="Boolean(punto._id) &&
+                  (
+                    votacionActual?.estado === 'trabajo_mesas' ||
+                    (votacionActual?.estado === 'preparacion' && mesas.length > 0)
+                  )
+                  " />
+
+            </q-card-section>
+          </q-card>
+
+          <div v-if="!formVotacion.puntos.length" class="text-grey-7 q-pa-md text-center">
+            No hay puntos definidos.
+          </div>
+
+        </q-card-section>
+
+        <q-separator />
+
+        <q-card-actions align="right" class="q-pa-md">
+          <q-btn flat label="Cancelar" color="grey-8" v-close-popup />
+
+          <q-btn color="primary" unelevated label="Guardar puntos" :loading="guardandoPuntos" @click="guardarPuntos" />
+        </q-card-actions>
+
       </q-card>
     </q-dialog>
 
@@ -791,22 +937,110 @@
           <q-input v-model="formMesa.descripcion" outlined type="textarea" autogrow label="Descripción" maxlength="1000"
             class="q-mb-lg" />
 
-          <div class="text-subtitle2 q-mb-sm">
-            Integrantes
+
+          <!-- INTEGRANTES -->
+          <div class="row items-center justify-between q-mb-sm">
+            <div class="text-subtitle2">
+              Integrantes
+            </div>
+
+            <q-chip color="primary" text-color="white" size="sm">
+              {{ formMesa.integrantes.length }} seleccionados
+            </q-chip>
           </div>
 
-          <q-select v-model="formMesa.integrantes" :options="docentes" option-value="_id"
-            :option-label="nombreIntegrante" emit-value map-options multiple use-chips outlined
-            label="Seleccionar docentes" hint="Se muestran los docentes activos de la institución de esta votación."
-            :loading="cargandoDocentes" :disable="cargandoDocentes || !votacionActual?.institucion" class="q-mb-lg" />
+          <q-input v-model="busquedaDocenteMesa" outlined dense clearable
+            placeholder="Buscar docente por nombre o cédula..." class="q-mb-sm"
+            :disable="cargandoDocentes || !votacionActual?.institucion">
+            <template #prepend>
+              <q-icon name="search" />
+            </template>
+          </q-input>
 
-          <div class="text-subtitle2 q-mb-sm">
-            Puntos asignados
+          <div v-if="cargandoDocentes" class="text-center q-pa-md">
+            <q-spinner color="primary" size="28px" />
+            <div class="text-caption text-grey-7 q-mt-sm">
+              Cargando docentes...
+            </div>
           </div>
 
-          <q-select v-model="formMesa.puntosAsignados" :options="puntosDisponiblesParaMesa" option-value="_id"
-            option-label="texto" emit-value map-options multiple use-chips outlined label="Seleccionar puntos"
-            hint="Un punto no puede estar asignado a más de una mesa." />
+          <q-list v-else-if="docentesFiltradosParaMesa.length" bordered separator class="rounded-borders q-mb-lg"
+            style="max-height: 230px; overflow-y: auto;">
+            <q-item v-for="docente in docentesFiltradosParaMesa" :key="docente._id">
+              <q-item-section>
+                <q-item-label class="text-weight-medium">
+                  {{ docente.nombre }} {{ docente.apellido }}
+                </q-item-label>
+
+                <q-item-label caption>
+                  Cédula: {{ docente.cedula || 'No disponible' }}
+                </q-item-label>
+                <q-item-label v-if="docentePerteneceAOtraMesa(docente._id)" caption class="text-negative">
+                  Ya pertenece a otra mesa
+                </q-item-label>
+              </q-item-section>
+
+              <q-item-section side>
+                <q-checkbox v-if="!docentePerteneceAOtraMesa(docente._id)" v-model="formMesa.integrantes"
+                  :val="docente._id" color="primary" />
+
+                <q-checkbox v-else :model-value="false" disable checked keep-color color="grey">
+                  <q-tooltip>
+                    Este docente ya pertenece a otra mesa de esta votación.
+                  </q-tooltip>
+                </q-checkbox>
+              </q-item-section>
+            </q-item>
+          </q-list>
+
+          <div v-else class="text-grey-7 text-caption q-pa-md text-center">
+            No se encontraron docentes.
+          </div>
+
+          <div class="text-caption text-grey-7 q-mb-lg">
+            Se muestran los docentes activos de la institución de esta votación.
+          </div>
+
+          <q-separator class="q-my-md" />
+
+          <!-- PUNTOS ASIGNADOS -->
+          <div class="row items-center justify-between q-mb-sm">
+            <div class="text-subtitle2">
+              Puntos asignados
+            </div>
+
+            <q-chip color="primary" text-color="white" size="sm">
+              {{ formMesa.puntosAsignados.length }} seleccionados
+            </q-chip>
+          </div>
+
+          <q-list v-if="puntosDisponiblesParaMesa.length" bordered separator class="rounded-borders"
+            style="max-height: 230px; overflow-y: auto;">
+            <q-item v-for="punto in puntosDisponiblesParaMesa" :key="punto._id">
+              <q-item-section>
+                <q-item-label class="text-weight-medium">
+                  {{ punto.texto }}
+                </q-item-label>
+
+                <q-item-label v-if="punto.descripcion" caption lines="2">
+                  {{ punto.descripcion }}
+                </q-item-label>
+              </q-item-section>
+
+              <q-item-section side>
+                <q-checkbox v-model="formMesa.puntosAsignados" :val="obtenerId(punto)" color="primary" />
+              </q-item-section>
+            </q-item>
+          </q-list>
+
+          <div v-else class="text-grey-7 text-caption q-pa-md text-center">
+            No hay puntos disponibles para asignar.
+          </div>
+
+          <div class="text-caption text-grey-7 q-mt-sm">
+            Un punto no puede estar asignado a más de una mesa.
+          </div>
+
         </q-card-section>
 
         <q-separator />
@@ -911,19 +1145,63 @@ const votacionSeleccionadaId = ref(null);
 const votacionActual = ref(null);
 
 const menuVotacionesAbierto = ref(false);
+
 const busquedaVotacion = ref('');
+const filtroInstitucion = ref('');
+const filtroEstado = ref('');
+
+const opcionesEstado = [
+  { label: 'Preparación', value: 'preparacion' },
+  { label: 'Trabajo de mesas', value: 'trabajo_mesas' },
+  { label: 'Votación', value: 'votacion' },
+  { label: 'Finalizada', value: 'finalizada' }
+];
+
+const opcionesInstitucionFiltro = computed(() => {
+  return [
+    {
+      label: 'Todas las instituciones',
+      value: ''
+    },
+    ...instituciones.value.map(institucion => ({
+      label: institucion,
+      value: institucion
+    }))
+  ];
+});
 
 const revirtiendoVotacion = ref(false);
 const eliminandoVotacion = ref(false);
 
 const votacionesFiltradas = computed(() => {
-  const busqueda = busquedaVotacion.value.trim().toLowerCase();
+  const normalizar = valor =>
+    String(valor || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
 
-  if (!busqueda) return votaciones.value;
+  const busqueda = normalizar(busquedaVotacion.value);
 
-  return votaciones.value.filter(votacion =>
-    (votacion.titulo || '').toLowerCase().includes(busqueda)
-  );
+  return votaciones.value.filter(votacion => {
+    const coincideNombre =
+      !busqueda ||
+      normalizar(votacion.titulo).includes(busqueda);
+
+    const coincideInstitucion =
+      !filtroInstitucion.value ||
+      votacion.institucion === filtroInstitucion.value;
+
+    const coincideEstado =
+      !filtroEstado.value ||
+      votacion.estado === filtroEstado.value;
+
+    return (
+      coincideNombre &&
+      coincideInstitucion &&
+      coincideEstado
+    );
+  });
 });
 
 const votacionSeleccionada = computed(() =>
@@ -932,19 +1210,60 @@ const votacionSeleccionada = computed(() =>
   ) || null
 );
 
-const mesas = ref([]);
-const docentes = ref([]);
-
 const procesandoEstado = ref(false);
 const procesandoMesaId = ref(null);
 const descargandoMesaId = ref(null);
 
+const mesas = ref([]);
+const docentes = ref([]);
+
+const busquedaDocenteMesa = ref('');
+
+const docentesFiltradosParaMesa = computed(() => {
+  const busqueda = busquedaDocenteMesa.value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (!busqueda) return docentes.value;
+
+  return docentes.value.filter(docente => {
+    const nombreCompleto = `${docente.nombre || ''} ${docente.apellido || ''}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    const cedula = String(docente.cedula || '').toLowerCase();
+
+    return (
+      nombreCompleto.includes(busqueda) ||
+      cedula.includes(busqueda)
+    );
+  });
+});
+
+// Docentes que ya pertenecen a otra mesa de esta votación.
+const docentesEnOtrasMesas = computed(() => {
+  const ids = mesas.value
+    .filter(mesa => mesa._id !== mesaEditandoId.value)
+    .flatMap(mesa =>
+      (mesa.integrantes || []).map(obtenerId)
+    );
+
+  return new Set(ids.filter(Boolean));
+});
+
+function docentePerteneceAOtraMesa(docenteId) {
+  return docentesEnOtrasMesas.value.has(obtenerId(docenteId));
+}
 
 // --------------------------------------------------
 // DIÁLOGOS
 // --------------------------------------------------
 
 const dialogVotacion = ref(false);
+const dialogPuntos = ref(false);
 const dialogMesa = ref(false);
 const dialogPDF = ref(false);
 
@@ -953,6 +1272,7 @@ const mesaEditandoId = ref(null);
 
 const guardandoVotacion = ref(false);
 const guardandoMesa = ref(false);
+const guardandoPuntos = ref(false);
 
 // Visor de archivos adjuntos de la votación
 const dialogMaterial = ref(false);
@@ -1483,6 +1803,26 @@ async function abrirEditarVotacion() {
   await cargarDocentes(votacionActual.value.institucion);
 }
 
+// --------------------------------------------------
+// EDITAR PUNTOS
+// --------------------------------------------------
+
+function abrirEditarPuntos() {
+  if (!votacionActual.value) return;
+
+  // Copiar los puntos actuales para editarlos
+  // sin modificar directamente la votación mostrada.
+  formVotacion.value.puntos = (
+    votacionActual.value.puntos || []
+  ).map(punto => ({
+    _id: punto._id,
+    texto: punto.texto || '',
+    descripcion: punto.descripcion || ''
+  }));
+
+  dialogPuntos.value = true;
+}
+
 function quitarMaterialExistente(materialId) {
   formVotacion.value.materialesConservar =
     formVotacion.value.materialesConservar.filter(
@@ -1499,6 +1839,58 @@ function agregarPunto() {
 
 function eliminarPunto(index) {
   formVotacion.value.puntos.splice(index, 1);
+}
+
+async function guardarPuntos() {
+  error.value = '';
+  mensaje.value = '';
+
+  const puntos = formVotacion.value.puntos || [];
+
+  if (!puntos.length) {
+    mostrarError('La votación debe tener al menos un punto a tratar.');
+    return;
+  }
+
+  if (puntos.some(punto => !textoSeguro(punto.texto).trim())) {
+    mostrarError('Todos los puntos deben tener un texto.');
+    return;
+  }
+
+  const puntosPreparados = puntos.map(punto => ({
+    ...(punto._id ? { _id: punto._id } : {}),
+    texto: textoSeguro(punto.texto).trim(),
+    descripcion: textoSeguro(punto.descripcion).trim()
+  }));
+
+  const datos = new FormData();
+  datos.append('puntos', JSON.stringify(puntosPreparados));
+
+  guardandoPuntos.value = true;
+
+  try {
+    await api.put(
+      `/votaciones/${votacionSeleccionadaId.value}`,
+      datos
+    );
+
+    mostrarMensaje(
+      votacionActual.value.estado === 'trabajo_mesas'
+        ? 'Los nuevos puntos fueron agregados correctamente.'
+        : 'Los puntos fueron actualizados correctamente.'
+    );
+
+    dialogPuntos.value = false;
+
+    await actualizarDetalle();
+
+  } catch (err) {
+    mostrarError(
+      mensajeError(err, 'No se pudieron guardar los puntos.')
+    );
+  } finally {
+    guardandoPuntos.value = false;
+  }
 }
 
 // --------------------------------------------------
@@ -1796,6 +2188,7 @@ async function eliminarVotacion() {
 
 async function abrirNuevaMesa() {
   mesaEditandoId.value = null;
+  busquedaDocenteMesa.value = '';
 
   formMesa.value = {
     nombre: '',
@@ -1809,6 +2202,19 @@ async function abrirNuevaMesa() {
   await cargarDocentes(votacionActual.value?.institucion);
 }
 
+// --------------------------------------------------
+// ADMINISTRAR MESAS DE LA VOTACIÓN
+// --------------------------------------------------
+
+async function abrirEditarMesas() {
+  if (!votacionActual.value) return;
+
+  // Cargar los docentes de la institución correspondiente.
+  await cargarDocentes(votacionActual.value.institucion);
+
+  // Abrir el formulario de administración de mesas.
+  dialogMesa.value = true;
+}
 
 // --------------------------------------------------
 // EDITAR MESA
@@ -1816,6 +2222,7 @@ async function abrirNuevaMesa() {
 
 async function abrirEditarMesa(mesa) {
   mesaEditandoId.value = mesa._id;
+  busquedaDocenteMesa.value = '';
 
   formMesa.value = {
     nombre: mesa.nombre || '',
