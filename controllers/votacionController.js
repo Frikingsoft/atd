@@ -197,14 +197,14 @@ const crearNovedadCambioEtapa = async (
             enlaceAccion: '/votaciones',
             textoEnlace: 'Consultar votación',
             votacionFK: votacion._id,
-            creadoPorFK: usuarioAutorizado._id
-                ._id,
+            creadoPorFK: usuarioAutorizado._id,
             publicada: true
         });
 
         return true;
 
     } catch (error) {
+        console.error('Error al crear novedad:', error);
         return false;
     }
 };
@@ -1294,10 +1294,9 @@ export const iniciarVotacion = async (req, res) => {
 
 
 
-// 7. FINALIZAR UNA VOTACIÓN
+
 export const finalizarVotacion = async (req, res) => {
     try {
-
         const { id } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -1306,8 +1305,7 @@ export const finalizarVotacion = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionPorId
-            (id);
+        const votacion = await obtenerVotacionPorId(id);
 
         if (!votacion) {
             return res.status(404).json({
@@ -1329,32 +1327,118 @@ export const finalizarVotacion = async (req, res) => {
             });
         }
 
-        // Contar docentes activos de la institución.
-        const totalDocentes = await Usuario.countDocuments({
+        const docentes = await Usuario.find({
             institucion: votacion.institucion,
             rol: 'docente',
             estado: 'activo'
-        });
+        }).select('_id nombre apellido');
 
-        // Contar docentes que ya participaron.
-        const totalParticipantes = await ParticipacionVoto.countDocuments({
-            votacionIdFK: votacion._id
-        });
+        const totalDocentes = docentes.length;
+        const totalPuntos = votacion.puntos.length;
 
-        const faltanVotar = Math.max(
-            totalDocentes - totalParticipantes,
-            0
-        );
-
-        if (faltanVotar > 0) {
+        if (totalDocentes === 0) {
             return res.status(400).json({
-                mensaje: 'No se puede finalizar la votación porque todavía hay docentes que no han votado',
-                totalDocentes,
-                totalParticipantes,
-                faltanVotar
+                mensaje: 'No se puede finalizar la votación porque no hay docentes habilitados en esta institución'
             });
         }
 
+        if (totalPuntos === 0) {
+            return res.status(400).json({
+                mensaje: 'No se puede finalizar una votación sin puntos'
+            });
+        }
+
+        const idsDocentes = docentes.map(docente => docente._id);
+        const idsPuntos = votacion.puntos.map(punto => punto._id);
+
+        // Consultar los votos reales de los docentes habilitados.
+        const votos = await Voto.find({
+            votacionIdFK: votacion._id,
+            usuarioIdFK: { $in: idsDocentes },
+            puntoIdFK: { $in: idsPuntos }
+        })
+            .select('usuarioIdFK puntoIdFK')
+            .lean();
+
+        // Registrar los puntos votados por cada docente.
+        const puntosVotadosPorDocente = new Map();
+
+        for (const voto of votos) {
+            const usuarioId = String(voto.usuarioIdFK);
+            const puntoId = String(voto.puntoIdFK);
+
+            if (!puntosVotadosPorDocente.has(usuarioId)) {
+                puntosVotadosPorDocente.set(usuarioId, new Set());
+            }
+
+            puntosVotadosPorDocente.get(usuarioId).add(puntoId);
+        }
+
+        // Identificar docentes que todavía tienen puntos pendientes.
+        const docentesPendientes = [];
+
+        for (const docente of docentes) {
+            const puntosVotados =
+                puntosVotadosPorDocente.get(String(docente._id)) ||
+                new Set();
+
+            const puntosPendientes = votacion.puntos
+                .filter(punto =>
+                    !puntosVotados.has(String(punto._id))
+                )
+                .map(punto => ({
+                    puntoId: punto._id,
+                    texto: punto.texto
+                }));
+
+            if (puntosPendientes.length > 0) {
+                docentesPendientes.push({
+                    docenteId: docente._id,
+                    nombre: `${docente.nombre || ''} ${docente.apellido || ''}`.trim(),
+                    puntosPendientes
+                });
+            }
+        }
+
+        const totalIncompletos = docentesPendientes.length;
+        const totalCompletaron = totalDocentes - totalIncompletos;
+
+        // Calcular participación individual por punto.
+        const resumenPorPunto = votacion.puntos.map(punto => {
+            const usuariosQueVotaron = new Set(
+                votos
+                    .filter(voto =>
+                        String(voto.puntoIdFK) === String(punto._id)
+                    )
+                    .map(voto => String(voto.usuarioIdFK))
+            );
+
+            const totalVotaron = usuariosQueVotaron.size;
+
+            return {
+                puntoId: punto._id,
+                texto: punto.texto,
+                totalDocentes,
+                totalVotaron,
+                faltanVotar: totalDocentes - totalVotaron,
+                porcentajeParticipacion: Number(
+                    ((totalVotaron / totalDocentes) * 100).toFixed(2)
+                )
+            };
+        });
+
+        // No permitir finalizar mientras algún docente tenga
+        // al menos un punto pendiente.
+        if (totalIncompletos > 0) {
+            return res.status(400).json({
+                mensaje: 'No se puede finalizar la votación porque hay docentes que todavía no votaron todos los puntos',
+                totalDocentes,
+                totalCompletaron,
+                totalIncompletos,
+                resumenPorPunto,
+                docentesPendientes
+            });
+        }
 
         votacion.estado = 'finalizada';
         await votacion.save();
@@ -1362,13 +1446,11 @@ export const finalizarVotacion = async (req, res) => {
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
             usuarioAutorizado
-
         );
 
         const novedadCreada = await crearNovedadCambioEtapa(
             votacion,
-            usuarioAutorizado
-            ,
+            usuarioAutorizado,
             `Finalizó la votación: ${votacion.titulo}`,
             `La votación de ${votacion.institucion} ha finalizado. Los resultados ya se encuentran disponibles para su consulta.`
         );
@@ -1377,20 +1459,24 @@ export const finalizarVotacion = async (req, res) => {
             mensaje: 'Votación finalizada correctamente',
             votacion,
             totalDocentes,
-            totalParticipantes,
+            totalCompletaron,
+            totalIncompletos,
+            resumenPorPunto,
             novedadCreada,
             eventoSincronizado
         });
 
+    } catch (error) {
+        console.error('Error al finalizar la votación:', error);
 
-    } catch {
         return res.status(500).json({
             mensaje: 'Error al finalizar la votación'
         });
     }
 };
 
-// 8. CONSULTAR RESULTADOS
+
+
 export const obtenerResultados = async (req, res) => {
     try {
         const { id } = req.params;
@@ -1417,65 +1503,163 @@ export const obtenerResultados = async (req, res) => {
             });
         }
 
+        // Los resultados solamente se muestran al finalizar.
         if (votacion.estado !== 'finalizada') {
             return res.status(403).json({
                 mensaje: 'Los resultados estarán disponibles cuando finalice la votación'
             });
         }
 
-        const [votos, totalParticipantes] = await Promise.all([
-            Voto.find({ votacionIdFK: id }).select('opcionId'),
-            ParticipacionVoto.countDocuments({ votacionIdFK: id })
-        ]);
+        // Obtener el padrón electoral de la institución.
+        const docentes = await Usuario.find({
+            institucion: votacion.institucion,
+            rol: 'docente',
+            estado: 'activo'
+        }).select('_id');
 
-        const totalVotos = votos.length;
+        const idsDocentes = docentes.map(docente => docente._id);
+        const idsPuntos = votacion.puntos.map(punto => punto._id);
 
-        const opciones = [
+        const totalDocentesHabilitados = docentes.length;
+
+        // Obtener todos los votos válidos de los docentes habilitados.
+        const votos = totalDocentesHabilitados > 0
+            ? await Voto.find({
+                votacionIdFK: votacion._id,
+                usuarioIdFK: { $in: idsDocentes },
+                puntoIdFK: { $in: idsPuntos }
+            })
+                .select('usuarioIdFK puntoIdFK opcionId fechaVoto')
+                .lean()
+            : [];
+
+        // Agrupar los puntos votados por docente.
+        const puntosPorDocente = new Map();
+
+        for (const voto of votos) {
+            const usuarioId = String(voto.usuarioIdFK);
+            const puntoId = String(voto.puntoIdFK);
+
+            if (!puntosPorDocente.has(usuarioId)) {
+                puntosPorDocente.set(usuarioId, new Set());
+            }
+
+            puntosPorDocente.get(usuarioId).add(puntoId);
+        }
+
+        // Calcular cuántos docentes completaron todos los puntos.
+        let totalCompletaron = 0;
+
+        for (const docenteId of idsDocentes) {
+            const puntosVotados =
+                puntosPorDocente.get(String(docenteId)) || new Set();
+
+            const completo = votacion.puntos.every(punto =>
+                puntosVotados.has(String(punto._id))
+            );
+
+            if (completo) {
+                totalCompletaron++;
+            }
+        }
+
+        const totalIncompletos =
+            totalDocentesHabilitados - totalCompletaron;
+
+        const opcionesDisponibles = [
             { id: 'favor', texto: 'Favor' },
             { id: 'contra', texto: 'Contra' },
             { id: 'abstencion', texto: 'Abstención' }
         ];
 
-        const resultados = opciones.map(opcion => {
-            const cantidad = votos.filter(
-                voto => voto.opcionId === opcion.id
-            ).length;
+        // Calcular resultados independientes para cada punto.
+        const resultados = votacion.puntos.map(punto => {
+            const votosDelPunto = votos.filter(voto =>
+                String(voto.puntoIdFK) === String(punto._id)
+            );
+
+            // Un docente cuenta una sola vez por punto.
+            const votosPorDocente = new Map();
+
+            for (const voto of votosDelPunto) {
+                const usuarioId = String(voto.usuarioIdFK);
+
+                if (!votosPorDocente.has(usuarioId)) {
+                    votosPorDocente.set(usuarioId, voto.opcionId);
+                }
+            }
+
+            const totalVotosEmitidos = votosPorDocente.size;
+
+            const opciones = opcionesDisponibles.map(opcion => {
+                let cantidadVotos = 0;
+
+                for (const opcionVotada of votosPorDocente.values()) {
+                    if (opcionVotada === opcion.id) {
+                        cantidadVotos++;
+                    }
+                }
+
+                return {
+                    opcionId: opcion.id,
+                    texto: opcion.texto,
+                    cantidadVotos,
+                    porcentaje: totalVotosEmitidos > 0
+                        ? Number(
+                            ((cantidadVotos / totalVotosEmitidos) * 100).toFixed(2)
+                        )
+                        : 0
+                };
+            });
 
             return {
-                opcionId: opcion.id,
-                texto: opcion.texto,
-                cantidadVotos: cantidad,
-                porcentaje: totalVotos > 0
-                    ? Number(((cantidad / totalVotos) * 100).toFixed(2))
-                    : 0
+                puntoId: punto._id,
+                texto: punto.texto,
+
+                totalDocentes: totalDocentesHabilitados,
+
+                totalVotaron: totalVotosEmitidos,
+
+                faltanVotar: Math.max(
+                    totalDocentesHabilitados - totalVotosEmitidos,
+                    0
+                ),
+
+                porcentajeParticipacion: totalDocentesHabilitados > 0
+                    ? Number(
+                        ((totalVotosEmitidos / totalDocentesHabilitados) * 100).toFixed(2)
+                    )
+                    : 0,
+
+                totalVotosEmitidos,
+                opciones
             };
         });
 
-        const docentesHabilitados = await Usuario.countDocuments({
-            institucion: votacion.institucion,
-            rol: 'docente',
-            estado: 'activo'
-        });
-
-        const faltanVotar = Math.max(
-            docentesHabilitados - totalParticipantes,
+        const totalVotosEmitidos = resultados.reduce(
+            (total, punto) => total + punto.totalVotosEmitidos,
             0
         );
 
         return res.status(200).json({
             votacion: votacion.titulo,
             estado: votacion.estado,
-            totalDocentesHabilitados: docentesHabilitados,
-            totalParticipantes,
-            faltanVotar,
-            porcentajeParticipacion: docentesHabilitados > 0
-                ? Number(((totalParticipantes / docentesHabilitados) * 100).toFixed(2))
-                : 0,
-            totalVotosEmitidos: totalVotos,
+
+            totalDocentes: totalDocentesHabilitados,
+            totalDocentesHabilitados,
+
+            totalCompletaron,
+            totalIncompletos,
+
+            totalPuntos: votacion.puntos.length,
+            totalVotosEmitidos,
+
             resultados
         });
 
-    } catch {
+    } catch (error) {
+        console.error('Error al obtener los resultados:', error);
+
         return res.status(500).json({
             mensaje: 'Error al obtener los resultados'
         });

@@ -15,32 +15,32 @@ import {
 
 const router = express.Router();
 
-// Todas las rutas requieren autenticación
 router.use(protegerRuta);
 
-// Registrar un voto: solamente docentes
+// Registrar un voto para un punto específico.
 router.post(
-    '/votacion/:votacionId',
+    '/votacion/:votacionId/punto/:puntoId',
     autorizarRoles('docente'),
     registrarVoto
 );
 
-// Consultar los votos propios
+// Consultar los votos propios.
 router.get(
     '/mis-votos',
     listarMisVotos
 );
 
-// Consultar cantidades de participación: cualquier usuario autenticado
+// Consultar participación porcentual por punto.
 router.get(
     '/votacion/:votacionId/participacion',
     obtenerParticipacion
 );
 
-// Consultar participación de una votación: solamente administradores
+// Consultar participantes por punto.
+// La autorización se verifica dentro del controlador:
+// admin global o docente miembro de la Mesa Permanente.
 router.get(
     '/votacion/:votacionId',
-    autorizarRoles('admin'),
     listarVotosPorVotacion
 );
 

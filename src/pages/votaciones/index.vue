@@ -395,45 +395,61 @@
             <template v-else-if="participacion">
               <div class="row q-col-gutter-md">
                 <div class="col-4">
-                  <div class="text-caption text-grey-7">
-                    Habilitados
-                  </div>
+                  <div class="text-caption text-grey-7">Habilitados</div>
                   <div class="text-h5 text-weight-bold text-atd">
                     {{ participacion.totalDocentes }}
                   </div>
                 </div>
 
                 <div class="col-4">
-                  <div class="text-caption text-grey-7">
-                    Votaron
-                  </div>
+                  <div class="text-caption text-grey-7">Completaron</div>
                   <div class="text-h5 text-weight-bold text-positive">
-                    {{ participacion.totalVotaron }}
+                    {{ participacion.totalCompletaron }}
                   </div>
                 </div>
 
                 <div class="col-4">
-                  <div class="text-caption text-grey-7">
-                    Pendientes
-                  </div>
+                  <div class="text-caption text-grey-7">Incompletos</div>
                   <div class="text-h5 text-weight-bold text-atd">
-                    {{ participacion.faltanVotar }}
+                    {{ participacion.totalIncompletos }}
                   </div>
                 </div>
               </div>
 
-              <div class="row items-center q-mt-md">
-                <div class="col text-caption text-grey-7">
-                  Porcentaje de participación
-                </div>
+              <q-separator class="q-my-md" />
 
-                <div class="col-auto text-body2 text-weight-bold text-atd">
-                  {{ participacion.porcentajeParticipacion }}%
-                </div>
+              <div class="text-subtitle2 text-weight-bold text-atd q-mb-md">
+                Participación por punto
               </div>
 
-              <q-linear-progress :value="participacion.porcentajeParticipacion / 100" color="blue-5"
-                track-color="grey-3" rounded size="9px" class="q-mt-xs" />
+              <div v-for="(item, index) in participacionPuntos" :key="item.puntoId" class="q-mb-lg">
+                <div class="row items-center q-mb-xs">
+                  <div class="col text-body2 text-weight-medium text-atd">
+                    {{ index + 1 }}. {{ item.texto }}
+                  </div>
+
+                  <div class="col-auto text-body2 text-weight-bold text-atd">
+                    {{ item.porcentajeParticipacion }}%
+                  </div>
+                </div>
+
+                <div class="row items-center q-mb-xs">
+                  <div class="col text-caption text-grey-7">
+                    {{ item.totalVotaron }} de {{ item.totalDocentes }} docentes votaron
+                  </div>
+
+                  <div class="col-auto text-caption text-grey-7">
+                    Faltan {{ item.faltanVotar }}
+                  </div>
+                </div>
+
+                <q-linear-progress :value="item.porcentajeParticipacion / 100" color="blue-5" track-color="grey-3"
+                  rounded size="9px" />
+              </div>
+
+              <div v-if="!participacionPuntos.length" class="text-body2 text-grey-7">
+                No hay puntos registrados para esta votación.
+              </div>
             </template>
 
             <div v-else class="text-body2 text-grey-7">
@@ -441,62 +457,96 @@
             </div>
           </q-card>
 
-          <!-- Votación general -->
+          <!-- Votación por punto -->
           <q-card class="voto-card q-pa-md q-mb-lg">
             <div class="text-subtitle1 text-weight-bold text-atd q-mb-md">
               <q-icon name="ballot" size="20px" class="q-mr-xs" />
-              Votación general
+              Votación por punto
             </div>
 
             <template v-if="votacionSeleccionada.estado === 'votacion'">
-
               <template v-if="esDocente">
-                <div v-if="miVoto" class="q-pa-md bg-green-1 rounded-borders">
-                  <div class="row items-center">
-                    <q-icon name="check_circle" color="positive" size="24px" class="q-mr-sm" />
-
-                    <div class="col">
-                      <div class="text-weight-bold text-positive">
-                        Tu voto ya fue registrado.
-                      </div>
-
-                      <div class="text-body2 text-grey-8">
-                        Emitiste tu voto el
-                        {{ formatearFecha(miVoto.fechaVoto) }}.
-                      </div>
-                    </div>
-                  </div>
+                <div class="text-body2 text-grey-7 q-mb-md">
+                  Debés emitir un voto independiente para cada punto. Una vez confirmado,
+                  el voto de ese punto no podrá modificarse.
                 </div>
 
-                <template v-else>
-                  <div class="text-body2 text-grey-7 q-mb-md">
-                    Seleccioná una opción. Una vez confirmado, el voto no
-                    podrá modificarse.
+                <div v-for="(punto, index) in puntos" :key="punto._id" class="punto-voto q-pa-md q-mb-md">
+                  <div class="row items-start q-mb-md">
+                    <q-avatar color="blue-1" text-color="primary" size="32px" class="q-mr-sm">
+                      {{ index + 1 }}
+                    </q-avatar>
+
+                    <div class="col">
+                      <div class="text-subtitle2 text-weight-bold text-atd">
+                        {{ punto.texto }}
+                      </div>
+
+                      <div v-if="punto.descripcion" class="text-caption text-grey-7 q-mt-xs">
+                        {{ punto.descripcion }}
+                      </div>
+                    </div>
+
+                    <q-badge v-if="puntoYaVotado(punto._id)" color="positive" label="Votado" />
+                    <q-badge v-else color="orange-8" label="Pendiente" />
                   </div>
 
-                  <div class="row q-col-gutter-md">
-                    <div v-for="op in opcionesVoto" :key="op.valor" class="col-12 col-sm-4">
-                      <div class="voto-option" :class="[
-                        op.valor,
-                        { selected: votoSeleccionado === op.valor }
-                      ]" @click="votoSeleccionado = op.valor">
-                        <q-icon :name="op.icon" size="36px" :color="op.color" class="q-mb-xs" />
+                  <!-- Voto ya registrado -->
+                  <div v-if="obtenerMiVotoEnPunto(punto._id)" class="q-pa-md bg-green-1 rounded-borders">
+                    <div class="row items-center">
+                      <q-icon name="check_circle" color="positive" size="24px" class="q-mr-sm" />
 
-                        <div class="text-body2 text-weight-bold text-atd">
-                          {{ op.label }}
+                      <div class="col">
+                        <div class="text-weight-bold text-positive">
+                          Tu voto para este punto ya fue registrado.
                         </div>
 
-                        <q-icon v-if="votoSeleccionado === op.valor" name="check_circle" color="primary" size="18px"
-                          class="q-mt-xs" />
+                        <div class="text-body2 text-grey-8">
+                          Fecha: {{ formatearFecha(obtenerMiVotoEnPunto(punto._id).fechaVoto) }}
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  <div class="row justify-end q-mt-lg">
-                    <q-btn color="primary" icon="how_to_vote" label="Confirmar voto"
-                      :disable="!votoSeleccionado || enviandoVoto" :loading="enviandoVoto" @click="confirmarVoto" />
-                  </div>
-                </template>
+                  <!-- Punto pendiente -->
+                  <template v-else>
+                    <div class="text-body2 text-grey-7 q-mb-md">
+                      Seleccioná tu decisión para este punto:
+                    </div>
+
+                    <div class="row q-col-gutter-md">
+                      <div v-for="op in opcionesVoto" :key="op.valor" class="col-12 col-sm-4">
+                        <div class="voto-option" :class="[
+                          op.valor,
+                          { selected: opcionSeleccionada(punto._id) === op.valor }
+                        ]" @click="seleccionarOpcion(punto._id, op.valor)">
+                          <q-icon :name="op.icon" size="36px" :color="op.color" class="q-mb-xs" />
+
+                          <div class="text-body2 text-weight-bold text-atd">
+                            {{ op.label }}
+                          </div>
+
+                          <q-icon v-if="opcionSeleccionada(punto._id) === op.valor" name="check_circle" color="primary"
+                            size="18px" class="q-mt-xs" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="row justify-end q-mt-md">
+                      <q-btn color="primary" icon="how_to_vote" label="Confirmar voto de este punto" :disable="
+                        !opcionSeleccionada(punto._id) ||
+                        enviandoVoto ||
+                        cargandoDetalleVotacion
+                        " :loading="enviandoVoto" @click="confirmarVoto(punto)" />
+                    </div>
+                  </template>
+                </div>
+
+                <div v-if="puntos.length && puntos.every(punto => puntoYaVotado(punto._id))"
+                  class="q-pa-md bg-green-1 rounded-borders text-positive">
+                  <q-icon name="verified" size="20px" class="q-mr-xs" />
+                  Completaste tu participación: ya votaste todos los puntos.
+                </div>
               </template>
 
               <div v-else class="text-body2 text-grey-7">
@@ -506,8 +556,7 @@
             </template>
 
             <div v-else-if="votacionSeleccionada.estado === 'finalizada'" class="text-body2 text-grey-7">
-              Esta votación ya finalizó. Podés consultar los resultados
-              a continuación.
+              Esta votación ya finalizó. Podés consultar los resultados a continuación.
             </div>
 
             <div v-else class="text-body2 text-grey-7">
@@ -531,37 +580,44 @@
             </div>
 
             <template v-else-if="resultados.length">
-              <div v-for="resultado in resultados" :key="resultado.valor" class="q-mb-md">
-                <div class="row items-center q-mb-xs">
-                  <q-icon :name="resultado.icon" :color="resultado.color" size="18px" class="q-mr-xs" />
+              <div v-for="(punto, index) in resultados" :key="punto.puntoId" class="q-mb-lg">
+                <div class="text-subtitle2 text-weight-bold text-atd q-mb-md">
+                  {{ index + 1 }}. {{ punto.texto }}
+                </div>
 
-                  <div class="col text-body2 text-atd">
-                    {{ resultado.label }}
+                <div v-for="resultado in punto.opciones" :key="resultado.opcionId" class="q-mb-md">
+                  <div class="row items-center q-mb-xs">
+                    <q-icon :name="resultado.icon" :color="resultado.color" size="18px" class="q-mr-xs" />
+
+                    <div class="col text-body2 text-atd">
+                      {{ resultado.label }}
+                    </div>
+
+                    <div class="col-auto text-body2 text-weight-bold text-atd">
+                      {{ resultado.cantidad }}
+                    </div>
+
+                    <div class="col-auto text-caption text-grey-7 q-ml-sm pct-col">
+                      {{ resultado.porcentaje }}%
+                    </div>
+                  </div>
+
+                  <q-linear-progress :value="resultado.porcentaje / 100" :color="resultado.color" track-color="grey-3"
+                    rounded size="8px" />
+                </div>
+
+                <div class="row items-center q-mt-sm">
+                  <div class="col text-caption text-grey-7">
+                    Participación en este punto
                   </div>
 
                   <div class="col-auto text-body2 text-weight-bold text-atd">
-                    {{ resultado.cantidad }}
-                  </div>
-
-                  <div class="col-auto text-caption text-grey-7 q-ml-sm pct-col">
-                    {{ resultado.porcentaje }}%
+                    {{ punto.totalVotosEmitidos }} votos ·
+                    {{ punto.porcentajeParticipacion }}%
                   </div>
                 </div>
 
-                <q-linear-progress :value="resultado.porcentaje / 100" :color="resultado.color" track-color="grey-3"
-                  rounded size="8px" />
-              </div>
-
-              <q-separator class="q-my-md" />
-
-              <div class="row items-center">
-                <div class="col text-caption text-grey-7">
-                  Total de votos emitidos
-                </div>
-
-                <div class="col-auto text-body2 text-weight-bold text-atd">
-                  {{ totalVotosEmitidos }}
-                </div>
+                <q-separator v-if="index !== resultados.length - 1" class="q-mt-lg" />
               </div>
             </template>
 
@@ -653,6 +709,8 @@ const authStore = useAuthStore();
 const votaciones = ref([]);
 const votacionSeleccionada = ref(null);
 const totalVotosEmitidos = ref(0);
+const cargandoDetalleVotacion = ref(false);
+
 
 // --------------------------------------------------
 // FILTROS DE VOTACIONES
@@ -759,6 +817,7 @@ const votacionesFiltradas = computed(() => {
 
 const mesas = ref([]);
 const participacion = ref(null);
+const participacionPuntos = ref([]);
 const resultados = ref([]);
 const misVotos = ref([]);
 
@@ -772,7 +831,7 @@ const descargandoMesa = ref(null);
 const archivosPDF = ref({});
 const subiendoMesa = ref(null);
 
-const votoSeleccionado = ref(null);
+const votosSeleccionados = ref({});
 
 const mensaje = ref(null);
 
@@ -868,24 +927,39 @@ const puntos = computed(() => {
   return votacionSeleccionada.value?.puntos || [];
 });
 
-const miVoto = computed(() => {
-  if (!votacionSeleccionada.value) return null;
-
-  const idVotacion = String(votacionSeleccionada.value._id);
+function obtenerMiVotoEnPunto(puntoId) {
+  const idVotacion = String(votacionSeleccionada.value?._id);
 
   return misVotos.value.find(voto => {
-    const id = voto.votacionIdFK?._id || voto.votacionIdFK;
+    const idVotacionVoto =
+      voto.votacionIdFK?._id || voto.votacionIdFK;
 
-    return String(id) === idVotacion;
+    const idPuntoVoto =
+      voto.puntoIdFK?._id || voto.puntoIdFK;
+
+    return (
+      String(idVotacionVoto) === idVotacion &&
+      String(idPuntoVoto) === String(puntoId)
+    );
   }) || null;
-});
+}
 
-const totalVotos = computed(() => {
-  return resultados.value.reduce(
-    (total, resultado) => total + resultado.cantidad,
-    0
-  );
-});
+function puntoYaVotado(puntoId) {
+  return Boolean(obtenerMiVotoEnPunto(puntoId));
+}
+
+function seleccionarOpcion(puntoId, opcion) {
+  if (puntoYaVotado(puntoId)) return;
+
+  votosSeleccionados.value = {
+    ...votosSeleccionados.value,
+    [String(puntoId)]: opcion
+  };
+}
+
+function opcionSeleccionada(puntoId) {
+  return votosSeleccionados.value[String(puntoId)] || null;
+}
 
 // --------------------------------------------------
 // HELPERS
@@ -1023,26 +1097,28 @@ async function cargarVotaciones() {
 async function seleccionarVotacion(votacion) {
   if (!votacion) return;
 
-  // Evitar conservar datos de la votación anterior
+  const id = votacion._id;
+
   mesas.value = [];
   participacion.value = null;
+  participacionPuntos.value = [];
   resultados.value = [];
-  votoSeleccionado.value = null;
+  misVotos.value = [];
+  votosSeleccionados.value = {};
 
-  // Sincronizar URL
-  if (String(route.query.votacionId) !== String(votacion._id)) {
+  if (String(route.query.votacionId) !== String(id)) {
     router.replace({
       query: {
         ...route.query,
-        votacionId: votacion._id
+        votacionId: id
       }
     });
   }
 
   await Promise.all([
-    cargarDetalleVotacion(votacion._id),
-    cargarMesas(),
-    cargarParticipacion(),
+    cargarDetalleVotacion(id),
+    cargarMesas(id),
+    cargarParticipacion(id),
     cargarMisVotos()
   ]);
 
@@ -1056,20 +1132,21 @@ async function seleccionarVotacion(votacion) {
 // --------------------------------------------------
 
 async function cargarDetalleVotacion(id) {
+  cargandoDetalleVotacion.value = true;
+
   try {
     const { data } = await api.get(`/votaciones/${id}`);
 
-    console.log('RESPUESTA COMPLETA DE LA VOTACIÓN:', data);
-
     const votacion = data.votacion || data;
-
-    console.log('VOTACIÓN RECIBIDA:', votacion);
-    console.log('MATERIALES RECIBIDOS:', votacion.materiales);
-    console.log('CANTIDAD DE MATERIALES:', votacion.materiales?.length);
 
     votacion.estadoLabel = normalizarEstado(votacion.estado);
 
-    votacionSeleccionada.value = votacion;
+    // Evita que una respuesta atrasada reemplace otra selección.
+    if (
+      String(votacionSeleccionada.value?._id) === String(id)
+    ) {
+      votacionSeleccionada.value = votacion;
+    }
 
   } catch (error) {
     console.error('Error al obtener votación:', error);
@@ -1078,28 +1155,23 @@ async function cargarDetalleVotacion(id) {
       error.response?.data?.mensaje ||
       'No se pudo obtener el detalle de la votación.'
     );
+
+  } finally {
+    cargandoDetalleVotacion.value = false;
   }
 }
 
-// --------------------------------------------------
-// CARGAR MESAS
-// --------------------------------------------------
-
-async function cargarMesas() {
-  const id = votacionSeleccionada.value?._id;
-
+async function cargarMesas(id = votacionSeleccionada.value?._id) {
   if (!id) return;
 
   cargandoMesas.value = true;
 
   try {
     const { data } = await api.get(`/mesas/votacion/${id}`);
-
     mesas.value = normalizarLista(data, 'mesas');
 
   } catch (error) {
     console.error('Error al cargar mesas:', error);
-
     mesas.value = [];
 
     mostrarMensaje(
@@ -1112,13 +1184,7 @@ async function cargarMesas() {
   }
 }
 
-// --------------------------------------------------
-// CARGAR PARTICIPACIÓN
-// --------------------------------------------------
-
-async function cargarParticipacion() {
-  const id = votacionSeleccionada.value?._id;
-
+async function cargarParticipacion(id = votacionSeleccionada.value?._id) {
   if (!id) return;
 
   cargandoParticipacion.value = true;
@@ -1129,11 +1195,15 @@ async function cargarParticipacion() {
     );
 
     participacion.value = data.participacion || null;
+    participacionPuntos.value = Array.isArray(data.puntos)
+      ? data.puntos
+      : [];
 
   } catch (error) {
     console.error('Error al cargar participación:', error);
 
     participacion.value = null;
+    participacionPuntos.value = [];
 
   } finally {
     cargandoParticipacion.value = false;
@@ -1179,28 +1249,34 @@ async function cargarResultados() {
       `/votaciones/${id}/resultados`
     );
 
-    // El backend devuelve un array de resultados.
     const fuente = Array.isArray(data.resultados)
       ? data.resultados
       : [];
 
-    // Buscamos cada opción por su identificador.
-    resultados.value = opcionesVoto.map(op => {
-      const resultado = fuente.find(
-        item => item.opcionId === op.valor
-      );
+    resultados.value = fuente.map(punto => ({
+      puntoId: punto.puntoId,
+      texto: punto.texto,
+      totalVotosEmitidos: Number(punto.totalVotosEmitidos || 0),
+      porcentajeParticipacion: Number(
+        punto.porcentajeParticipacion || 0
+      ),
 
-      return {
-        ...op,
-        cantidad: Number(resultado?.cantidadVotos ?? 0),
-        porcentaje: Number(resultado?.porcentaje ?? 0)
-      };
-    });
+      opciones: opcionesVoto.map(op => {
+        const resultado = (punto.opciones || []).find(
+          item => item.opcionId === op.valor
+        );
 
-    // Total informado directamente por el backend.
-    totalVotosEmitidos.value = Number(
-      data.totalVotosEmitidos ?? 0
-    );
+        return {
+          ...op,
+          cantidad: Number(resultado?.cantidadVotos || 0),
+          porcentaje: Number(resultado?.porcentaje || 0)
+        };
+      })
+    }));
+
+    // No hay un porcentaje ni un total general de votos:
+    // cada punto tiene su propio total.
+    totalVotosEmitidos.value = 0;
 
   } catch (error) {
     console.error('Error al cargar resultados:', error);
@@ -1222,37 +1298,37 @@ async function cargarResultados() {
 // CONFIRMAR VOTO
 // --------------------------------------------------
 
-async function confirmarVoto() {
+async function confirmarVoto(punto) {
   const votacion = votacionSeleccionada.value;
+  const opcionSeleccionadaPunto = opcionSeleccionada(punto?._id);
 
-  if (!votacion || !votoSeleccionado.value || enviandoVoto.value) {
+  if (
+    !votacion ||
+    !punto?._id ||
+    !opcionSeleccionadaPunto ||
+    enviandoVoto.value
+  ) {
     return;
   }
 
   if (!esDocente.value) {
-    mostrarMensaje(
-      'Solamente los docentes pueden participar.',
-      'error'
-    );
+    mostrarMensaje('Solamente los docentes pueden participar.');
     return;
   }
 
-  if (miVoto.value) {
-    mostrarMensaje(
-      'Ya registraste tu voto en esta votación.',
-      'error'
-    );
+  if (puntoYaVotado(punto._id)) {
+    mostrarMensaje('Ya registraste tu voto en este punto.');
     return;
   }
 
   const opcion = opcionesVoto.find(
-    op => op.valor === votoSeleccionado.value
+    op => op.valor === opcionSeleccionadaPunto
   );
 
   if (!opcion) return;
 
   if (!window.confirm(
-    `¿Confirmás tu voto por "${opcion.label}"? Esta acción no se puede deshacer.`
+    `¿Confirmás tu voto "${opcion.label}" para el punto "${punto.texto}"? Esta acción no se puede deshacer.`
   )) {
     return;
   }
@@ -1261,18 +1337,21 @@ async function confirmarVoto() {
 
   try {
     await api.post(
-      `/votos/votacion/${votacion._id}`,
+      `/votos/votacion/${votacion._id}/punto/${punto._id}`,
       {
-        opcionId: votoSeleccionado.value
+        opcionId: opcionSeleccionadaPunto
       }
     );
 
+    // Limpiar solamente la selección del punto votado.
+    const nuevasSelecciones = { ...votosSeleccionados.value };
+    delete nuevasSelecciones[String(punto._id)];
+    votosSeleccionados.value = nuevasSelecciones;
+
     mostrarMensaje(
-      'Tu voto fue registrado correctamente.',
+      `Tu voto para el punto "${punto.texto}" fue registrado correctamente.`,
       'success'
     );
-
-    votoSeleccionado.value = null;
 
     await Promise.all([
       cargarMisVotos(),
@@ -1588,7 +1667,8 @@ watch(
       participacion.value = null;
       resultados.value = [];
       misVotos.value = [];
-      votoSeleccionado.value = null;
+      votosSeleccionados.value = {};
+      participacionPuntos.value = [];
 
       router.replace({
         query: {
@@ -1690,6 +1770,12 @@ onBeforeUnmount(() => {
 .voto-option.contra.selected {
   border-color: #c62828;
   background: #ffebee;
+}
+
+.punto-voto {
+  border: 1px solid #e3e8f0;
+  border-radius: 10px;
+  background: #fafbfd;
 }
 
 .voto-option.abstencion.selected {

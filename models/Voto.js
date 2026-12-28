@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const votoSchema = new mongoose.Schema({
@@ -10,6 +9,12 @@ const votoSchema = new mongoose.Schema({
         immutable: true
     },
 
+    puntoIdFK: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true,
+        immutable: true
+    },
+
     usuarioIdFK: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Usuario',
@@ -17,7 +22,6 @@ const votoSchema = new mongoose.Schema({
         immutable: true
     },
 
-    // Las únicas opciones permitidas.
     opcionId: {
         type: String,
         required: true,
@@ -41,10 +45,12 @@ const votoSchema = new mongoose.Schema({
     timestamps: false
 });
 
-// Un usuario solamente puede tener un voto por votación.
+// Un usuario solamente puede votar una vez cada punto
+// dentro de una misma votación.
 votoSchema.index(
     {
         votacionIdFK: 1,
+        puntoIdFK: 1,
         usuarioIdFK: 1
     },
     {
