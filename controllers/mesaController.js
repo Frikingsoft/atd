@@ -6,8 +6,15 @@ import path from 'path';
 import Mesa from '../models/Mesa.js';
 import Votacion from '../models/Votacion.js';
 import Usuario from '../models/Usuario.js';
+import MesaPermanente from '../models/MesaPermanente.js';
 
 const carpetaMesas = path.join(process.cwd(), 'uploads', 'mesas');
+
+const corregirNombreArchivo = (nombre) => {
+    if (!nombre) return nombre;
+
+    return Buffer.from(nombre, 'latin1').toString('utf8');
+};
 
 // Eliminar archivo físico.
 const eliminarArchivo = async (nombreArchivo) => {
@@ -27,40 +34,98 @@ const eliminarArchivo = async (nombreArchivo) => {
     }
 };
 
-// Validar administrador activo.
-const obtenerAdministrador = async (req, res) => {
-    const usuario = await Usuario.findById(req.user.id);
+// Validar que el usuario pueda administrar una institución.
+//
+// Administradores: acceso global.
+// Docentes: acceso únicamente a las instituciones de las Mesas Permanentes
+// en las que están registrados.
+const obtenerAdministrador = async (req, res, institucion) => {
+    const usuarioAutorizado = await Usuario.findById(req.user.id);
 
     if (
-        !usuario ||
-        usuario.estado !== 'activo' ||
-        usuario.rol !== 'admin'
+        !usuarioAutorizado ||
+        usuarioAutorizado.estado !== 'activo'
     ) {
         res.status(403).json({
-            mensaje: 'Solo los administradores activos pueden gestionar las mesas'
+            mensaje: 'Usuario no autorizado'
         });
 
         return null;
     }
 
-    return usuario;
+    // El administrador conserva acceso global.
+    if (usuarioAutorizado.rol === 'admin') {
+        return usuarioAutorizado;
+    }
+
+    // Los docentes necesitan pertenecer a la Mesa Permanente
+    // correspondiente a la institución de la votación.
+    if (usuarioAutorizado.rol === 'docente' && institucion) {
+        const perteneceAMesa = await MesaPermanente.exists({
+            titulo: institucion,
+            integrantes: usuarioAutorizado._id
+        });
+
+        if (perteneceAMesa) {
+            return usuarioAutorizado;
+        }
+    }
+
+    res.status(403).json({
+        mensaje: 'No tenés permisos para administrar las mesas de esta institución'
+    });
+
+    return null;
 };
 
 
-// Obtener votación.
-// Los administradores pueden acceder a cualquier institución.
-// Los demás usuarios solo a la propia.
+// Obtener una votación si el usuario tiene acceso a ella.
+//
+// Administradores: todas las instituciones.
+// Docentes: su institución personal y las instituciones de sus
+// Mesas Permanentes.
+// Votaciones finalizadas: visibles para todos los usuarios activos.
 const obtenerVotacion = async (votacionId, usuario) => {
-    if (usuario.rol === 'admin') {
-        return Votacion.findById(votacionId);
+    if (!usuario || usuario.estado !== 'activo') {
+        return null;
     }
 
-    if (!usuario.institucion) return null;
+    const votacion = await Votacion.findById(votacionId);
 
-    return Votacion.findOne({
-        _id: votacionId,
-        institucion: usuario.institucion
+    if (!votacion) {
+        return null;
+    }
+
+    if (usuario.rol === 'admin') {
+        return votacion;
+    }
+
+    if (votacion.estado === 'finalizada') {
+        return votacion;
+    }
+
+    // Acceso por institución personal.
+    if (
+        usuario.institucion &&
+        usuario.institucion === votacion.institucion
+    ) {
+        return votacion;
+    }
+
+    // Acceso por pertenencia a una Mesa Permanente.
+    const perteneceAMesa = await MesaPermanente.exists({
+        titulo: votacion.institucion,
+        integrantes: usuario._id
     });
+
+    return perteneceAMesa ? votacion : null;
+};
+
+
+// Obtener un usuario activo.
+const obtenerUsuarioActivo = async (req) => {
+    return Usuario.findById(req.user.id)
+        .select('nombre apellido email rol estado institucion');
 };
 
 
@@ -72,14 +137,18 @@ const obtenerMesaInstitucional = async (mesaId, usuario) => {
 
     const mesa = await Mesa.findById(mesaId);
 
-    if (!mesa) return null;
+    if (!mesa) {
+        return null;
+    }
 
     const votacion = await obtenerVotacion(
         mesa.votacionId,
         usuario
     );
 
-    if (!votacion) return null;
+    if (!votacion) {
+        return null;
+    }
 
     return { mesa, votacion };
 };
@@ -88,10 +157,6 @@ const obtenerMesaInstitucional = async (mesaId, usuario) => {
 // 1. CREAR MESA
 export const crearMesa = async (req, res) => {
     try {
-        const administrador = await obtenerAdministrador(req, res);
-
-        if (!administrador) return;
-
         const { votacionId } = req.params;
         const { nombre, descripcion } = req.body;
 
@@ -107,16 +172,21 @@ export const crearMesa = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacion(
-            votacionId,
-            administrador
-        );
+        const votacion = await Votacion.findById(votacionId);
 
         if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
+
+        const administrador = await obtenerAdministrador(
+            req,
+            res,
+            votacion.institucion
+        );
+
+        if (!administrador) return;
 
         if (!['preparacion', 'trabajo_mesas'].includes(votacion.estado)) {
             return res.status(400).json({
@@ -161,7 +231,6 @@ export const crearMesa = async (req, res) => {
 
 
 // 2. LISTAR MESAS DE UNA VOTACIÓN
-
 export const listarMesas = async (req, res) => {
     try {
         const { votacionId } = req.params;
@@ -172,10 +241,7 @@ export const listarMesas = async (req, res) => {
             });
         }
 
-        // Obtener únicamente los datos necesarios para validar el acceso.
-        const usuario = await Usuario.findById(req.user.id)
-            .select('rol estado institucion')
-            .lean();
+        const usuario = await obtenerUsuarioActivo(req);
 
         if (!usuario || usuario.estado !== 'activo') {
             return res.status(403).json({
@@ -183,30 +249,17 @@ export const listarMesas = async (req, res) => {
             });
         }
 
-        // Comprobar que la votación exista y que el usuario pueda acceder.
-        const filtroVotacion = {
-            _id: votacionId
-        };
+        const votacion = await obtenerVotacion(
+            votacionId,
+            usuario
+        );
 
-        if (usuario.rol !== 'admin') {
-            if (!usuario.institucion) {
-                return res.status(400).json({
-                    mensaje: 'El usuario no tiene una institución asignada'
-                });
-            }
-
-            filtroVotacion.institucion = usuario.institucion;
-        }
-
-        const votacionExiste = await Votacion.exists(filtroVotacion);
-
-        if (!votacionExiste) {
+        if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
 
-        // Traer solamente los campos que necesita la administración.
         const mesas = await Mesa.find({ votacionId })
             .select(
                 'nombre descripcion integrantes puntosAsignados documentoPDF pdfBloqueado'
@@ -234,25 +287,11 @@ export const listarMesas = async (req, res) => {
 // 3. CONSULTAR UNA MESA
 export const obtenerMesa = async (req, res) => {
     try {
-        const usuario = await Usuario.findById(req.user.id);
+        const usuario = await obtenerUsuarioActivo(req);
 
         if (!usuario || usuario.estado !== 'activo') {
             return res.status(403).json({
                 mensaje: 'Usuario no autorizado'
-            });
-        }
-
-        // Comprobar que ningún docente pertenezca a otra mesa
-        // de esta misma votación.
-        const docentesEnOtrasMesas = await Mesa.find({
-            votacionId: votacion._id,
-            integrantes: { $in: idsIntegrantes }
-        }).select('nombre integrantes');
-
-        if (docentesEnOtrasMesas.length > 0) {
-            return res.status(409).json({
-                mensaje: 'Uno o más docentes ya pertenecen a otra mesa de esta votación.',
-                mesas: docentesEnOtrasMesas.map(mesa => mesa.nombre)
             });
         }
 
@@ -269,7 +308,10 @@ export const obtenerMesa = async (req, res) => {
 
         const { mesa } = resultado;
 
-        await mesa.populate('integrantes', 'nombre apellido email');
+        await mesa.populate(
+            'integrantes',
+            'nombre apellido email'
+        );
 
         return res.status(200).json({
             mesa
@@ -287,13 +329,17 @@ export const obtenerMesa = async (req, res) => {
 // 4. EDITAR MESA, INTEGRANTES Y PUNTOS
 export const editarMesa = async (req, res) => {
     try {
-        const administrador = await obtenerAdministrador(req, res);
+        const usuario = await obtenerUsuarioActivo(req);
 
-        if (!administrador) return;
+        if (!usuario || usuario.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'Usuario no autorizado'
+            });
+        }
 
         const resultado = await obtenerMesaInstitucional(
             req.params.id,
-            administrador
+            usuario
         );
 
         if (!resultado) {
@@ -303,6 +349,14 @@ export const editarMesa = async (req, res) => {
         }
 
         const { mesa, votacion } = resultado;
+
+        const administrador = await obtenerAdministrador(
+            req,
+            res,
+            votacion.institucion
+        );
+
+        if (!administrador) return;
 
         // Solo se permite editar durante estas etapas.
         if (!['preparacion', 'trabajo_mesas'].includes(votacion.estado)) {
@@ -621,7 +675,7 @@ export const subirDocumento = async (req, res) => {
         const archivoAnterior = mesa.documentoPDF?.ubicacionArchivo;
 
         mesa.documentoPDF = {
-            nombreOriginal: req.file.originalname,
+            nombreOriginal: corregirNombreArchivo(req.file.originalname),
             nombreAlmacenado: req.file.filename,
             archivoUrl: `/api/mesas/${mesa._id}/documento`,
             ubicacionArchivo: req.file.filename,
@@ -721,13 +775,17 @@ export const descargarDocumento = async (req, res) => {
 // 9. HABILITAR CORRECCIÓN DEL PDF
 export const habilitarCorreccion = async (req, res) => {
     try {
-        const administrador = await obtenerAdministrador(req, res);
+        const usuario = await obtenerUsuarioActivo(req);
 
-        if (!administrador) return;
+        if (!usuario || usuario.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'Usuario no autorizado'
+            });
+        }
 
         const resultado = await obtenerMesaInstitucional(
             req.params.id,
-            administrador
+            usuario
         );
 
         if (!resultado) {
@@ -737,6 +795,14 @@ export const habilitarCorreccion = async (req, res) => {
         }
 
         const { mesa, votacion } = resultado;
+
+        const administrador = await obtenerAdministrador(
+            req,
+            res,
+            votacion.institucion
+        );
+
+        if (!administrador) return;
 
         if (votacion.estado !== 'trabajo_mesas') {
             return res.status(400).json({
@@ -778,13 +844,17 @@ export const habilitarCorreccion = async (req, res) => {
 // 10. ELIMINAR MESA
 export const eliminarMesa = async (req, res) => {
     try {
-        const administrador = await obtenerAdministrador(req, res);
+        const usuario = await obtenerUsuarioActivo(req);
 
-        if (!administrador) return;
+        if (!usuario || usuario.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'Usuario no autorizado'
+            });
+        }
 
         const resultado = await obtenerMesaInstitucional(
             req.params.id,
-            administrador
+            usuario
         );
 
         if (!resultado) {
@@ -795,17 +865,29 @@ export const eliminarMesa = async (req, res) => {
 
         const { mesa, votacion } = resultado;
 
+        const administrador = await obtenerAdministrador(
+            req,
+            res,
+            votacion.institucion
+        );
+
+        if (!administrador) return;
+
         if (!['preparacion', 'trabajo_mesas'].includes(votacion.estado)) {
             return res.status(400).json({
                 mensaje: 'No se puede eliminar una mesa en esta etapa'
             });
         }
 
-        if (mesa.documentoPDF?.ubicacionArchivo) {
-            await eliminarArchivo(mesa.documentoPDF.ubicacionArchivo);
-        }
+        // Guardar la ubicación antes de eliminar el registro.
+        const archivoPDF = mesa.documentoPDF?.ubicacionArchivo;
 
         await Mesa.findByIdAndDelete(mesa._id);
+
+        // Eliminar el archivo físico después de eliminar el registro.
+        if (archivoPDF) {
+            await eliminarArchivo(archivoPDF);
+        }
 
         return res.status(200).json({
             mensaje: 'Mesa eliminada correctamente'

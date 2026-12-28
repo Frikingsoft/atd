@@ -1,5 +1,6 @@
 
 import { defineRouter } from '#q-app';
+import api from '../services/api';
 import { routes, handleHotUpdate } from 'vue-router/auto-routes';
 import {
   createMemoryHistory,
@@ -61,15 +62,56 @@ export default defineRouter(() => {
       return '/login';
     }
 
-    // Administración exclusiva para administradores
+    // Administración general y Mesas Permanentes: solo administradores.
     if (
       (
         to.path.startsWith('/administracion') ||
-        to.path.startsWith('/votaciones/administrar') ||
         to.path.startsWith('/mesas-permanentes')
       ) &&
       authStore.usuario?.rol !== 'admin'
-    ) return '/';
+    ) {
+      return '/';
+    }
+
+    // Administración de votaciones:
+    // - Administradores: acceso completo.
+    // - Docentes: solo si pertenecen a una Mesa Permanente.
+    if (to.path.startsWith('/votaciones/administrar')) {
+      if (authStore.usuario?.rol === 'admin') {
+        return true;
+      }
+
+      if (authStore.usuario?.rol !== 'docente') {
+        return '/';
+      }
+
+      try {
+        const { data } = await api.get(
+          '/mesas-permanentes/mis-instituciones'
+        );
+
+        const instituciones = Array.isArray(data)
+          ? data
+          : data?.instituciones || [];
+
+        if (!instituciones.length) {
+          return '/';
+        }
+      } catch (error) {
+        // Si no se puede verificar la pertenencia,
+        // se deniega el acceso por seguridad.
+        return '/';
+      }
+    }
+
+    // La pantalla de administración de votaciones admite docentes,
+    // pero sus permisos de creación se validan por separado.
+    if (
+      to.path.startsWith('/votaciones/administrar') &&
+      !['admin', 'docente'].includes(authStore.usuario?.rol)
+    ) {
+      return '/';
+    }
 
     return true;
   });

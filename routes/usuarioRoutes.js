@@ -1,3 +1,4 @@
+
 import express from 'express';
 
 import {
@@ -18,27 +19,31 @@ import {
 const router = express.Router();
 
 router.use(protegerRuta);
-router.use(autorizarRoles('admin'));
 
-// Instituciones disponibles para crear y editar votaciones.
-router.get('/instituciones', listarInstituciones);
+// Exclusivo para administradores globales.
+router.get(
+    '/instituciones',
+    autorizarRoles('admin'),
+    listarInstituciones
+);
 
-// Listar usuarios.
+// Administradores globales y docentes de Mesas Permanentes.
+// El controlador debe validar y limitar los resultados por institución.
 router.get('/', listarUsuarios);
 
-// Buscar docentes activos para asignarlos a Mesas Permanentes.
-router.get('/docentes-activos', buscarDocentesActivos);
+// Exclusivo para administradores globales.
+router.get(
+    '/docentes-activos',
+    autorizarRoles('admin'),
+    buscarDocentesActivos
+);
 
-// Buscar usuario por ID.
-router.get('/:id', obtenerUsuario);
+router.get('/:id', autorizarRoles('admin'), obtenerUsuario);
 
-// Editar información.
-router.put('/:id', editarUsuario);
+router.put('/:id', autorizarRoles('admin'), editarUsuario);
 
-// Cambiar rol.
-router.patch('/:id/rol', cambiarRol);
+router.patch('/:id/rol', autorizarRoles('admin'), cambiarRol);
 
-// Aprobar, suspender o reactivar.
-router.patch('/:id/estado', cambiarEstado);
+router.patch('/:id/estado', autorizarRoles('admin'), cambiarEstado);
 
 export default router;

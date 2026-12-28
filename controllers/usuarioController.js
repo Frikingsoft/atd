@@ -1,4 +1,5 @@
 import Usuario from '../models/Usuario.js';
+import MesaPermanente from '../models/MesaPermanente.js';
 import mongoose from 'mongoose';
 
 // LISTAR INSTITUCIONES
@@ -43,6 +44,7 @@ export const listarInstituciones = async (req, res) => {
 
 
 // LISTAR TODOS LOS USUARIOS
+
 export const listarUsuarios = async (req, res) => {
     try {
         const {
@@ -54,63 +56,109 @@ export const listarUsuarios = async (req, res) => {
             institucion
         } = req.query;
 
-        const filtro = {};
+        const solicitante = await Usuario.findById(req.user.id)
+            .select('rol estado');
 
-        // La consulta de docentes activos se utiliza para asignarlos
-        // a mesas de una institución determinada.
-        if (rol === 'docente' && estado === 'activo') {
-            const administrador = await Usuario.findById(req.user.id)
-                .select('rol estado');
-
-            if (
-                !administrador ||
-                administrador.rol !== 'admin' ||
-                administrador.estado !== 'activo'
-            ) {
-                return res.status(403).json({
-                    mensaje: 'No tenés autorización para consultar estos docentes'
-                });
-            }
-
-            if (
-                typeof institucion !== 'string' ||
-                !institucion.trim()
-            ) {
-                return res.status(400).json({
-                    mensaje: 'Debés indicar la institución de los docentes'
-                });
-            }
-
-            filtro.institucion = institucion.trim();
-        }
-
-        if (estado) filtro.estado = estado;
-        if (rol) filtro.rol = rol;
-
-        if (busqueda) {
-            const regex = new RegExp(
-                busqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-                'i'
-            );
-
-            filtro.$or = [
-                { nombre: regex },
-                { apellido: regex },
-                { email: regex },
-                { cedula: regex }
-            ];
+        if (!solicitante || solicitante.estado !== 'activo') {
+            return res.status(403).json({
+                mensaje: 'No tenés autorización para consultar usuarios'
+            });
         }
 
         const page = Math.max(1, Number(pagina) || 1);
         const limit = Math.min(100, Math.max(1, Number(limite) || 10));
 
-        const [usuarios, total] = await Promise.all([
-            Usuario.find(filtro)
-                .select('-password')
-                .sort({ fechaRegistro: -1 })
-                .skip((page - 1) * limit)
-                .limit(limit),
+        let filtro = {};
+        let consultaDocentesDeMesa = false;
 
+        // ADMINISTRADOR GLOBAL
+        if (solicitante.rol === 'admin') {
+            if (estado) filtro.estado = estado;
+            if (rol) filtro.rol = rol;
+
+            if (institucion) {
+                filtro.institucion = institucion.trim();
+            }
+        }
+
+        // DOCENTE PERTENECIENTE A UNA MESA PERMANENTE
+        else if (solicitante.rol === 'docente') {
+
+            // Los docentes solamente pueden consultar docentes activos
+            // de una institución que tengan autorización para administrar.
+            if (
+                rol !== 'docente' ||
+                estado !== 'activo' ||
+                typeof institucion !== 'string' ||
+                !institucion.trim()
+            ) {
+                return res.status(403).json({
+                    mensaje: 'Solo podés consultar docentes activos de tus instituciones habilitadas'
+                });
+            }
+
+            const institucionSeleccionada = institucion.trim();
+
+            const perteneceAMesa = await MesaPermanente.exists({
+                titulo: institucionSeleccionada,
+                integrantes: solicitante._id
+            });
+
+            if (!perteneceAMesa) {
+                return res.status(403).json({
+                    mensaje: 'No tenés permisos para consultar docentes de esta institución'
+                });
+            }
+
+            filtro = {
+                rol: 'docente',
+                estado: 'activo',
+                institucion: institucionSeleccionada
+            };
+
+            consultaDocentesDeMesa = true;
+        }
+
+        else {
+            return res.status(403).json({
+                mensaje: 'No tenés autorización para consultar usuarios'
+            });
+        }
+
+        // Búsqueda por nombre, apellido, email o cédula.
+        if (busqueda) {
+            const textoBusqueda = String(busqueda).trim();
+
+            if (textoBusqueda) {
+                const regex = new RegExp(
+                    textoBusqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+                    'i'
+                );
+
+                filtro.$or = [
+                    { nombre: regex },
+                    { apellido: regex },
+                    { email: regex },
+                    { cedula: regex }
+                ];
+            }
+        }
+
+        const consulta = Usuario.find(filtro)
+            .sort({ fechaRegistro: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit);
+
+        // Los docentes reciben únicamente los datos necesarios
+        // para seleccionar integrantes de las mesas.
+        if (consultaDocentesDeMesa) {
+            consulta.select('nombre apellido cedula institucion');
+        } else {
+            consulta.select('-password');
+        }
+
+        const [usuarios, total] = await Promise.all([
+            consulta,
             Usuario.countDocuments(filtro)
         ]);
 
@@ -130,6 +178,7 @@ export const listarUsuarios = async (req, res) => {
         });
     }
 };
+
 
 
 // BUSCAR USUARIO POR ID
@@ -253,7 +302,6 @@ export const cambiarRol = async (req, res) => {
         const rolesPermitidos = [
             'admin',
             'docente',
-            'estudiante'
         ];
 
         if (!mongoose.isValidObjectId(id)) {

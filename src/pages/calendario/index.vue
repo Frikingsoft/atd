@@ -54,7 +54,7 @@
         </q-banner>
       </div>
 
-      <div class="row q-col-gutter-lg">
+      <div v-else class="row q-col-gutter-lg">
         <!-- Calendario -->
         <div class="col-12 col-md-7 col-lg-8">
           <q-card class="calendar-card q-pa-md">
@@ -184,6 +184,7 @@
 </template>
 
 <script setup>
+
 import { ref, computed, onMounted } from 'vue';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
@@ -211,45 +212,39 @@ async function cargarEventos() {
 
   try {
     const respuesta = await api.get('/eventos');
-
-    console.log('RESPUESTA COMPLETA:', respuesta.data);
-
     const lista = respuesta.data.eventos || [];
 
-    console.log('FECHA DEL EVENTO:', lista[0]?.fecha);
-    console.log('FECHA CONVERTIDA:', new Date(lista[0]?.fecha));
-    console.log('FECHA VÁLIDA:', !Number.isNaN(new Date(lista[0]?.fecha).getTime()));
-
-    console.log('LISTA ORIGINAL:', lista);
-
-    console.log('EVENTOS TRANSFORMADOS:', eventos.value);
-    console.log('INSTITUCIÓN SELECCIONADA:', institucionFiltro.value);
-
     eventos.value = lista.map((evento) => {
-      console.log('EVENTO ORIGINAL:', evento);
-
       const fecha = new Date(evento.fecha);
 
-      const resultado = {
+      const votacion = evento.votacionFK &&
+        typeof evento.votacionFK === 'object'
+        ? evento.votacionFK
+        : null;
+
+      return {
         id: evento._id,
-        titulo: evento.titulo || 'Votación sin título',
-        institucion: evento.institucion || evento.subsistema || 'Sin institución',
+        titulo: votacion?.titulo || evento.titulo || 'Votación sin título',
+        institucion:
+          votacion?.institucion ||
+          evento.institucion ||
+          'Sin institución',
+        subsistema: evento.subsistema || 'General',
         tipo: evento.tipo || 'votacion',
         fecha: toISO(fecha),
         hora: `${pad(fecha.getHours())}:${pad(fecha.getMinutes())}`,
         lugar: evento.lugar || 'No especificado',
-        modalidad: evento.modalidad || 'No especificada',
-        descripcion: evento.descripcion || 'Sin descripción disponible.',
-        estado: evento.estado || 'sin_estado',
-        votacionId: evento.votacionFK?._id || evento.votacionFK || null,
+        modalidad: evento.modalidad
+          ? formatearModalidad(evento.modalidad)
+          : 'No especificada',
+        descripcion:
+          votacion?.descripcion ||
+          evento.descripcion ||
+          'Sin descripción disponible.',
+        estado: votacion?.estado || evento.estado || 'sin_estado',
+        votacionId: votacion?._id || evento.votacionFK || null,
       };
-
-      console.log('EVENTO RESULTANTE:', resultado);
-
-      return resultado;
     });
-
-    console.log('TOTAL EVENTOS:', eventos.value.length);
 
     // Si la institución seleccionada ya no está disponible,
     // volvemos a mostrar todas.
@@ -473,7 +468,6 @@ function irAVotacion() {
 
   detalleVisible.value = false;
 
-  // Esta ruta presupone que el detalle de votación utiliza /votaciones/:id.
   router.push(`/votaciones/${eventoDetalle.value.votacionId}`);
 }
 
@@ -623,11 +617,6 @@ function descargarICS(evento) {
   margin: 0 auto;
 }
 
-.system-toggle {
-  border: 1px solid #e3e8f0;
-  border-radius: 10px;
-  overflow: hidden;
-}
 
 .mes-label {
   min-width: 170px;

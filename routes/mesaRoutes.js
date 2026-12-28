@@ -1,4 +1,3 @@
-
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -17,8 +16,7 @@ import {
 } from '../controllers/mesaController.js';
 
 import {
-    protegerRuta,
-    autorizarRoles
+    protegerRuta
 } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -74,9 +72,9 @@ const upload = multer({
 router.use(protegerRuta);
 
 // Crear mesa.
+// La autorización institucional se comprueba en el controlador.
 router.post(
     '/votacion/:votacionId',
-    autorizarRoles('admin'),
     crearMesa
 );
 
@@ -95,11 +93,11 @@ router.get(
 // Editar datos, integrantes y puntos de una mesa.
 router.put(
     '/:id',
-    autorizarRoles('admin'),
     editarMesa
 );
 
 // Subir o reemplazar el PDF.
+// Solo los docentes integrantes de la mesa pueden hacerlo.
 router.post(
     '/:id/documento',
     upload.single('archivo'),
@@ -113,16 +111,15 @@ router.get(
 );
 
 // Habilitar corrección del PDF.
+// La autorización institucional se comprueba en el controlador.
 router.patch(
     '/:id/habilitar-correccion',
-    autorizarRoles('admin'),
     habilitarCorreccion
 );
 
 // Eliminar mesa.
 router.delete(
     '/:id',
-    autorizarRoles('admin'),
     eliminarMesa
 );
 

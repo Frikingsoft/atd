@@ -31,8 +31,8 @@ const usuarioSchema = new mongoose.Schema({
     },
     rol: {
         type: String,
-        enum: ['admin', 'docente', 'estudiante'],
-        default: 'estudiante'
+        enum: ['admin', 'docente'],
+        default: 'docente'
     },
     institucion: {
         type: String

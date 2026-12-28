@@ -69,7 +69,7 @@ export const register = async (req, res) => {
             cedula: cedula.trim(),
             institucion,
             departamento,
-            rol: 'estudiante',
+            rol: 'docente',
             estado: 'pendiente',
             emailVerificationToken: hashed,
             emailVerificationExpires: new Date(Date.now() + horas * 60 * 60 * 1000)

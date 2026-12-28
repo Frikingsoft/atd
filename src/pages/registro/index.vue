@@ -11,15 +11,8 @@
 
       <!-- 3. Reducimos el espacio entre inputs de q-gutter-y-lg a q-gutter-y-md -->
       <q-form @submit.prevent="onSubmit" class="q-gutter-y-md">
-        <q-input
-          v-model="nombre"
-          label="Nombre"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[(val) => !!val?.trim() || 'El nombre es obligatorio']"
-        >
+        <q-input v-model="nombre" label="Nombre" outlined bg-color="blue-1" color="primary" class="input-custom"
+          :rules="[(val) => !!val?.trim() || 'El nombre es obligatorio']">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="person" color="white" size="20px" />
@@ -27,15 +20,8 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="apellido"
-          label="Apellido"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[(val) => !!val?.trim() || 'El apellido es obligatorio']"
-        >
+        <q-input v-model="apellido" label="Apellido" outlined bg-color="blue-1" color="primary" class="input-custom"
+          :rules="[(val) => !!val?.trim() || 'El apellido es obligatorio']">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="person" color="white" size="20px" />
@@ -43,15 +29,8 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="cedula"
-          label="Cédula de identidad"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[(val) => !!val?.trim() || 'La cédula es obligatoria']"
-        >
+        <q-input v-model="cedula" label="Cédula de identidad" outlined bg-color="blue-1" color="primary"
+          class="input-custom" :rules="[(val) => !!val?.trim() || 'La cédula es obligatoria']">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="badge" color="white" size="20px" />
@@ -59,19 +38,11 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="email"
-          label="Correo electrónico"
-          type="email"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[
+        <q-input v-model="email" label="Correo electrónico" type="email" outlined bg-color="blue-1" color="primary"
+          class="input-custom" :rules="[
             (val) => !!val || 'El correo es obligatorio',
             (val) => /.+@.+\..+/.test(val) || 'Correo inválido',
-          ]"
-        >
+          ]">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="email" color="white" size="20px" />
@@ -79,14 +50,8 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="institucion"
-          label="Institución"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-        >
+        <q-input v-model="institucion" label="Institución" outlined bg-color="blue-1" color="primary"
+          class="input-custom">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="school" color="white" size="20px" />
@@ -94,14 +59,8 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="departamento"
-          label="Departamento"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-        >
+        <q-input v-model="departamento" label="Departamento" outlined bg-color="blue-1" color="primary"
+          class="input-custom">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="location_on" color="white" size="20px" />
@@ -109,57 +68,35 @@
           </template>
         </q-input>
 
-        <q-input
-          v-model="password"
-          label="Contraseña"
-          :type="isPwd ? 'password' : 'text'"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[
+        <q-input v-model="password" label="Contraseña" :type="isPwd ? 'password' : 'text'" outlined bg-color="blue-1"
+          color="primary" class="input-custom" :rules="[
             (val) => !!val || 'La contraseña es obligatoria',
             (val) => val.length >= 6 || 'Mínimo 6 caracteres',
-          ]"
-        >
+          ]">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="lock" color="white" size="20px" />
             </div>
           </template>
           <template v-slot:append>
-            <q-icon
-              :name="isPwd ? 'visibility_off' : 'visibility'"
-              class="cursor-pointer text-grey-6"
-              @click="isPwd = !isPwd"
-            />
+            <q-icon :name="isPwd ? 'visibility_off' : 'visibility'" class="cursor-pointer text-grey-6"
+              @click="isPwd = !isPwd" />
           </template>
         </q-input>
 
-        <q-input
-          v-model="confirmPassword"
-          label="Confirmar contraseña"
-          :type="isPwdConfirm ? 'password' : 'text'"
-          outlined
-          bg-color="blue-1"
-          color="primary"
-          class="input-custom"
-          :rules="[
+        <q-input v-model="confirmPassword" label="Confirmar contraseña" :type="isPwdConfirm ? 'password' : 'text'"
+          outlined bg-color="blue-1" color="primary" class="input-custom" :rules="[
             (val) => !!val || 'Debes confirmar la contraseña',
             (val) => val === password || 'Las contraseñas no coinciden',
-          ]"
-        >
+          ]">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="lock_reset" color="white" size="20px" />
             </div>
           </template>
           <template v-slot:append>
-            <q-icon
-              :name="isPwdConfirm ? 'visibility_off' : 'visibility'"
-              class="cursor-pointer text-grey-6"
-              @click="isPwdConfirm = !isPwdConfirm"
-            />
+            <q-icon :name="isPwdConfirm ? 'visibility_off' : 'visibility'" class="cursor-pointer text-grey-6"
+              @click="isPwdConfirm = !isPwdConfirm" />
           </template>
         </q-input>
 
@@ -172,25 +109,16 @@
         </div>
 
         <!-- 4. Reducimos el margen superior del botón de q-mt-xl a q-mt-lg -->
-        <q-btn
-          label="REGISTRARSE"
-          type="submit"
-          color="primary"
-          class="full-width btn-login text-weight-bold q-mt-lg"
-          rounded
-          unelevated
-          size="lg"
-          :loading="cargando"
-          :disable="cargando"
-        />
+        <q-btn label="REGISTRARSE" type="submit" color="primary" class="full-width btn-login text-weight-bold q-mt-lg"
+          rounded unelevated size="lg" :loading="cargando" :disable="cargando" />
       </q-form>
 
       <!-- 5. Reducimos el margen superior del texto final -->
       <div class="text-center q-mt-md text-subtitle2 text-grey-8">
         ¿Ya tienes cuenta?
-        <a href="/login" class="texto-titulo text-weight-bold enlace-registro">
+        <router-link to="/login" class="texto-titulo text-weight-bold enlace-registro">
           Inicia sesión aquí
-        </a>
+        </router-link>
       </div>
     </q-card>
   </q-page>
@@ -276,7 +204,8 @@ const onSubmit = async () => {
 <style scoped>
 .login-card {
   width: 100%;
-  max-width: 500px; /* Lo hice un poquito más angosto también, de 550 a 500 */
+  max-width: 500px;
+  /* Lo hice un poquito más angosto también, de 550 a 500 */
   border-radius: 20px;
   background-color: #ffffff;
 }
@@ -302,7 +231,8 @@ const onSubmit = async () => {
 
 .btn-login {
   background-color: #1976d2 !important;
-  height: 50px; /* Botón un poco más fino */
+  height: 50px;
+  /* Botón un poco más fino */
   font-size: 0.95rem;
   letter-spacing: 0.5px;
   transition: transform 0.2s ease, box-shadow 0.2s ease;

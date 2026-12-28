@@ -149,6 +149,7 @@ export const obtenerProximosEventos = async (req, res) => {
       ]
     })
       .populate('creadoPorFK', 'nombre apellido')
+      .populate('votacionFK', 'titulo descripcion estado institucion')
       .sort({ fecha: 1 })
       .limit(limite);
 

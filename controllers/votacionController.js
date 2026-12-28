@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import Novedad from '../models/Novedad.js';
 import Evento from '../models/Evento.js';
+import MesaPermanente from '../models/MesaPermanente.js';
 
 // Corregir nombres de archivos recibidos por Multer.
 const corregirNombreArchivo = (nombre) => {
@@ -93,7 +94,7 @@ const eliminarArchivosFisicos = async (rutas = []) => {
             await fs.unlink(ruta);
         } catch (error) {
             if (error.code !== 'ENOENT') {
-                console.error('Error al eliminar archivo:', ruta, error);
+                continue;
             }
         }
     }
@@ -114,7 +115,8 @@ const actualizarUrlsMateriales = (votacion) => {
 };
 
 // Crear o actualizar el evento asociado a una votación.
-const sincronizarEventoVotacion = async (votacion, administrador) => {
+const sincronizarEventoVotacion = async (votacion, usuarioAutorizado
+) => {
     try {
         const datosEvento = {
             titulo: votacion.titulo,
@@ -125,20 +127,40 @@ const sincronizarEventoVotacion = async (votacion, administrador) => {
             tipo: 'votacion',
             subsistema: null,
             institucion: votacion.institucion,
-            creadoPorFK: administrador?._id || votacion.creador
+            creadoPorFK: usuarioAutorizado
+                ?._id || votacion.creador
         };
 
         // Si la votación está finalizada, el evento vence
-        // a las 00:00 del día siguiente.
+        // a las 00:00 del día siguiente en Uruguay.
         if (votacion.estado === 'finalizada') {
-            const fechaVencimiento = new Date();
-            fechaVencimiento.setHours(24, 0, 0, 0);
-            datosEvento.fechaFin = fechaVencimiento;
+            const ahora = new Date();
+
+            const fechaUruguay = new Date(
+                ahora.toLocaleString('en-US', {
+                    timeZone: 'America/Montevideo'
+                })
+            );
+
+            fechaUruguay.setDate(fechaUruguay.getDate() + 1);
+            fechaUruguay.setHours(0, 0, 0, 0);
+
+            // Convertir la medianoche uruguaya a su instante UTC.
+            const diferencia = ahora.getTime() -
+                new Date(
+                    ahora.toLocaleString('en-US', {
+                        timeZone: 'America/Montevideo'
+                    })
+                ).getTime();
+
+            datosEvento.fechaFin = new Date(
+                fechaUruguay.getTime() + diferencia
+            );
         } else {
             datosEvento.fechaFin = null;
         }
 
-        await Evento.findOneAndUpdate(
+        const evento = await Evento.findOneAndUpdate(
             { votacionFK: votacion._id },
             {
                 $set: datosEvento,
@@ -157,18 +179,13 @@ const sincronizarEventoVotacion = async (votacion, administrador) => {
         return true;
 
     } catch (error) {
-        console.error(
-            `Error al sincronizar el evento de la votación ${votacion._id}:`,
-            error
-        );
-
         return false;
     }
 };
 
 const crearNovedadCambioEtapa = async (
     votacion,
-    administrador,
+    usuarioAutorizado,
     titulo,
     contenido
 ) => {
@@ -180,18 +197,14 @@ const crearNovedadCambioEtapa = async (
             enlaceAccion: '/votaciones',
             textoEnlace: 'Consultar votación',
             votacionFK: votacion._id,
-            creadoPorFK: administrador._id,
+            creadoPorFK: usuarioAutorizado._id
+                ._id,
             publicada: true
         });
 
         return true;
 
     } catch (error) {
-        console.error(
-            `La votación ${votacion._id} cambió de etapa, pero no se pudo generar la novedad:`,
-            error
-        );
-
         return false;
     }
 };
@@ -203,22 +216,118 @@ const obtenerUsuario = async (usuarioId) => {
     );
 };
 
-const validarAdministrador = async (req, res) => {
-    const usuario = await obtenerUsuario(req.user.id);
-
-    if (!usuario) {
-        res.status(404).json({ mensaje: 'Usuario no encontrado' });
-        return null;
+// Obtener las instituciones en las que un docente tiene
+// permisos administrativos por pertenecer a Mesas Permanentes.
+const obtenerInstitucionesAdministrables = async (usuario) => {
+    if (usuario.rol === 'admin') {
+        return null; // null representa acceso global.
     }
 
-    if (usuario.rol !== 'admin' || usuario.estado !== 'activo') {
+    if (usuario.rol !== 'docente') {
+        return [];
+    }
+
+    const mesas = await MesaPermanente.find({
+        integrantes: usuario._id
+    })
+        .select('titulo')
+        .lean();
+
+    return mesas.map(mesa => mesa.titulo);
+};
+
+
+// Validar si un usuario puede administrar una votación concreta.
+const validarPermisoAdministrarVotacion = async (
+    req,
+    res,
+    votacion
+) => {
+    const usuario = await obtenerUsuario(req.user.id);
+
+    if (!usuario || usuario.estado !== 'activo') {
         res.status(403).json({
-            mensaje: 'Solo los administradores activos pueden gestionar votaciones'
+            mensaje: 'Usuario no autorizado'
         });
         return null;
     }
 
-    return usuario;
+    // Los administradores tienen acceso global.
+    if (usuario.rol === 'admin') {
+        return usuario;
+    }
+
+    // Los docentes solo administran las instituciones
+    // correspondientes a sus Mesas Permanentes.
+    if (usuario.rol === 'docente') {
+        const perteneceAMesa = await MesaPermanente.exists({
+            titulo: votacion.institucion,
+            integrantes: usuario._id
+        });
+
+        if (perteneceAMesa) {
+            return usuario;
+        }
+    }
+
+    res.status(403).json({
+        mensaje: 'No tenés permisos para administrar votaciones de esta institución'
+    });
+
+    return null;
+};
+
+// Verificar si un usuario puede crear una votación
+// para la institución seleccionada.
+const validarPermisoCrearVotacion = async (
+    usuarioId,
+    institucion
+) => {
+    const usuario = await obtenerUsuario(usuarioId);
+
+    if (!usuario || usuario.estado !== 'activo') {
+        return {
+            autorizado: false,
+            usuario: null,
+            mensaje: 'Usuario no autorizado'
+        };
+    }
+
+    // Los usuarioAutorizado conservan sus permisos actuales.
+    if (usuario.rol === 'admin') {
+        return {
+            autorizado: true,
+            usuario
+        };
+    }
+
+    // Los docentes necesitan pertenecer a la mesa
+    // permanente correspondiente a la institución.
+    if (usuario.rol === 'docente') {
+        const perteneceAMesa = await MesaPermanente.exists({
+            titulo: institucion,
+            integrantes: usuario._id
+        });
+
+        if (!perteneceAMesa) {
+            return {
+                autorizado: false,
+                usuario,
+                mensaje: 'No pertenecés a una Mesa Permanente habilitada para crear votaciones en esta institución'
+            };
+        }
+
+        return {
+            autorizado: true,
+            usuario
+        };
+    }
+
+    return {
+        autorizado: false,
+        usuario,
+        mensaje: 'No tenés permisos para crear votaciones'
+    };
 };
 
 const validarPuntos = (puntos) => {
@@ -241,33 +350,15 @@ const validarPuntos = (puntos) => {
     }));
 };
 
-const obtenerVotacionParaAdministrador = async (id) => {
-    return Votacion.findById(id);
-};
-
-const obtenerVotacionParaUsuario = async (id, usuario) => {
-    if (usuario.rol === 'admin') {
+const obtenerVotacionPorId
+    = async (id) => {
         return Votacion.findById(id);
-    }
+    };
 
-    if (!usuario.institucion) return null;
-
-    return Votacion.findOne({
-        _id: id,
-        institucion: usuario.institucion
-    });
-};
-
-
+// 1. CREAR UNA VOTACIÓN
 // 1. CREAR UNA VOTACIÓN
 export const crearVotacion = async (req, res) => {
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) {
-            await limpiarArchivosSubidos(req);
-            return;
-        }
-
         const {
             titulo,
             descripcion,
@@ -275,8 +366,7 @@ export const crearVotacion = async (req, res) => {
             fechaInicio
         } = req.body;
 
-        const puntos = interpretarJSON(req.body.puntos);
-
+        // Validar título.
         if (typeof titulo !== 'string' || !titulo.trim()) {
             await limpiarArchivosSubidos(req);
 
@@ -285,6 +375,7 @@ export const crearVotacion = async (req, res) => {
             });
         }
 
+        // Validar institución.
         if (
             typeof institucion !== 'string' ||
             !institucion.trim()
@@ -296,8 +387,27 @@ export const crearVotacion = async (req, res) => {
             });
         }
 
+        const institucionSeleccionada = institucion.trim();
+
+        // Verificar permisos del usuario para esa institución.
+        const autorizacion = await validarPermisoCrearVotacion(
+            req.user.id,
+            institucionSeleccionada
+        );
+
+        if (!autorizacion.autorizado) {
+            await limpiarArchivosSubidos(req);
+
+            return res.status(403).json({
+                mensaje: autorizacion.mensaje
+            });
+        }
+
+        const creador = autorizacion.usuario;
+
+        // Comprobar que la institución exista.
         const institucionExiste = await Usuario.exists({
-            institucion: institucion.trim()
+            institucion: institucionSeleccionada
         });
 
         if (!institucionExiste) {
@@ -308,6 +418,8 @@ export const crearVotacion = async (req, res) => {
             });
         }
 
+        // Validar puntos.
+        const puntos = interpretarJSON(req.body.puntos);
         const puntosValidados = validarPuntos(puntos);
 
         if (!puntosValidados) {
@@ -318,6 +430,7 @@ export const crearVotacion = async (req, res) => {
             });
         }
 
+        // Validar fecha.
         const fechaValidada = validarFechaInicio(fechaInicio);
 
         if (!fechaValidada) {
@@ -328,28 +441,30 @@ export const crearVotacion = async (req, res) => {
             });
         }
 
+        // Preparar materiales adjuntos.
         const materiales = prepararMateriales(req.files || []);
 
+        // Crear votación.
         const votacion = new Votacion({
             titulo: titulo.trim(),
             descripcion: descripcion || '',
-            institucion: institucion.trim(),
+            institucion: institucionSeleccionada,
             materiales,
             puntos: puntosValidados,
             fechaInicio: fechaValidada,
             estado: 'preparacion',
-            creador: administrador._id
+            creador: creador._id
         });
 
         actualizarUrlsMateriales(votacion);
 
         await votacion.save();
 
+        // Crear o sincronizar el evento asociado.
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
-            administrador
+            creador
         );
-
 
         return res.status(201).json({
             mensaje: 'Votación creada correctamente',
@@ -357,9 +472,7 @@ export const crearVotacion = async (req, res) => {
             eventoSincronizado
         });
 
-    } catch (error) {
-        console.error('Error al crear votación:', error);
-
+    } catch {
         await limpiarArchivosSubidos(req);
 
         return res.status(500).json({
@@ -388,20 +501,27 @@ export const listarVotaciones = async (req, res) => {
 
         const filtros = {};
 
-        if (usuario.rol !== 'admin') {
-            // Los usuarios comunes ven:
-            // - Las votaciones de su institución.
-            // - Todas las votaciones finalizadas.
-            filtros.$or = usuario.institucion
-                ? [
-                    { institucion: usuario.institucion },
-                    { estado: 'finalizada' }
-                ]
-                : [
-                    { estado: 'finalizada' }
-                ];
-        } else if (institucion) {
-            filtros.institucion = institucion;
+        if (usuario.rol === 'admin') {
+            if (institucion) {
+                filtros.institucion = institucion;
+            }
+        } else {
+            const institucionesAdministrables =
+                await obtenerInstitucionesAdministrables(usuario);
+
+            const institucionesVisibles = [
+                ...new Set([
+                    usuario.institucion,
+                    ...(institucionesAdministrables || [])
+                ].filter(Boolean))
+            ];
+
+            filtros.$or = [
+                ...(institucionesVisibles.length
+                    ? [{ institucion: { $in: institucionesVisibles } }]
+                    : []),
+                { estado: 'finalizada' }
+            ];
         }
 
         if (estado) {
@@ -421,9 +541,7 @@ export const listarVotaciones = async (req, res) => {
             votaciones
         });
 
-    } catch (error) {
-        console.error('Error al listar votaciones:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al obtener las votaciones'
         });
@@ -469,19 +587,26 @@ export const obtenerVotacion = async (req, res) => {
         // para los usuarios de otras instituciones.
         if (
             usuario.rol !== 'admin' &&
-            votacion.estado !== 'finalizada' &&
-            String(votacion.institucion) !== String(usuario.institucion)
+            votacion.estado !== 'finalizada'
         ) {
-            return res.status(404).json({
-                mensaje: 'Votación no encontrada'
+            const perteneceAMesa = await MesaPermanente.exists({
+                titulo: votacion.institucion,
+                integrantes: usuario._id
             });
+
+            const perteneceASuInstitucion =
+                String(votacion.institucion) === String(usuario.institucion);
+
+            if (!perteneceASuInstitucion && !perteneceAMesa) {
+                return res.status(404).json({
+                    mensaje: 'Votación no encontrada'
+                });
+            }
         }
 
         return res.status(200).json({ votacion });
 
-    } catch (error) {
-        console.error('Error al consultar votación:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al obtener la votación'
         });
@@ -497,13 +622,6 @@ export const editarVotacion = async (req, res) => {
     let rutasParaEliminar = [];
 
     try {
-        const administrador = await validarAdministrador(req, res);
-
-        if (!administrador) {
-            await limpiarArchivosSubidos(req);
-            return;
-        }
-
         const { id } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -514,7 +632,8 @@ export const editarVotacion = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaAdministrador(id);
+        const votacion = await obtenerVotacionPorId
+            (id);
 
         if (!votacion) {
             await limpiarArchivosSubidos(req);
@@ -522,6 +641,17 @@ export const editarVotacion = async (req, res) => {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
+        }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacion
+        );
+
+        if (!usuarioAutorizado) {
+            await limpiarArchivosSubidos(req);
+            return;
         }
 
         if (!['preparacion', 'trabajo_mesas'].includes(votacion.estado)) {
@@ -645,6 +775,21 @@ export const editarVotacion = async (req, res) => {
             const institucionExiste = await Usuario.exists({
                 institucion: institucion.trim()
             });
+
+            if (usuarioAutorizado.rol !== 'admin') {
+                const perteneceAMesa = await MesaPermanente.exists({
+                    titulo: institucion.trim(),
+                    integrantes: usuarioAutorizado._id
+                });
+
+                if (!perteneceAMesa) {
+                    await limpiarArchivosSubidos(req);
+
+                    return res.status(403).json({
+                        mensaje: 'No podés cambiar la votación a una institución que no administrás'
+                    });
+                }
+            }
 
             if (!institucionExiste) {
                 await limpiarArchivosSubidos(req);
@@ -811,7 +956,7 @@ export const editarVotacion = async (req, res) => {
 
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
-            administrador
+            usuarioAutorizado
         );
 
         // Solo borrar los archivos antiguos después de guardar correctamente.
@@ -825,9 +970,7 @@ export const editarVotacion = async (req, res) => {
             eventoSincronizado
         });
 
-    } catch (error) {
-        console.error('Error al editar votación:', error);
-
+    } catch {
         await eliminarArchivosFisicos(rutasNuevas);
 
         return res.status(500).json({
@@ -842,8 +985,6 @@ export const editarVotacion = async (req, res) => {
 // 5. INICIAR EL TRABAJO DE LAS MESAS
 export const iniciarTrabajoMesas = async (req, res) => {
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
 
         const { id } = req.params;
 
@@ -853,13 +994,22 @@ export const iniciarTrabajoMesas = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaAdministrador(id);
+        const votacion = await obtenerVotacionPorId
+            (id);
 
         if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacion
+        );
+
+        if (!usuarioAutorizado) return;
 
         if (votacion.estado !== 'preparacion') {
             return res.status(400).json({
@@ -939,12 +1089,14 @@ export const iniciarTrabajoMesas = async (req, res) => {
 
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
-            administrador
+            usuarioAutorizado
+
         );
 
         const novedadCreada = await crearNovedadCambioEtapa(
             votacion,
-            administrador,
+            usuarioAutorizado
+            ,
             `Comenzó el trabajo de mesas: ${votacion.titulo}`,
             `La votación de ${votacion.institucion} pasó a la etapa de trabajo de mesas. Los integrantes de las mesas ya pueden trabajar en los puntos asignados y presentar sus documentos.`
         );
@@ -957,9 +1109,7 @@ export const iniciarTrabajoMesas = async (req, res) => {
         });
 
 
-    } catch (error) {
-        console.error('Error al iniciar trabajo de mesas:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al iniciar el trabajo de las mesas'
         });
@@ -970,8 +1120,6 @@ export const iniciarTrabajoMesas = async (req, res) => {
 // 6. INICIAR LA VOTACIÓN GENERAL
 export const iniciarVotacion = async (req, res) => {
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
 
         const { id } = req.params;
 
@@ -981,13 +1129,22 @@ export const iniciarVotacion = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaAdministrador(id);
+        const votacion = await obtenerVotacionPorId
+            (id);
 
         if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacion
+        );
+
+        if (!usuarioAutorizado) return;
 
         if (votacion.estado !== 'trabajo_mesas') {
             return res.status(400).json({
@@ -1108,12 +1265,14 @@ export const iniciarVotacion = async (req, res) => {
 
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
-            administrador
+            usuarioAutorizado
+
         );
 
         const novedadCreada = await crearNovedadCambioEtapa(
             votacion,
-            administrador,
+            usuarioAutorizado
+            ,
             `Votación habilitada: ${votacion.titulo}`,
             `La votación de ${votacion.institucion} ya se encuentra habilitada para recibir votos. Los docentes de la institución pueden ingresar y registrar su participación.`
         );
@@ -1126,9 +1285,7 @@ export const iniciarVotacion = async (req, res) => {
         });
 
 
-    } catch (error) {
-        console.error('Error al iniciar votación general:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al iniciar la votación general'
         });
@@ -1140,8 +1297,6 @@ export const iniciarVotacion = async (req, res) => {
 // 7. FINALIZAR UNA VOTACIÓN
 export const finalizarVotacion = async (req, res) => {
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
 
         const { id } = req.params;
 
@@ -1151,13 +1306,22 @@ export const finalizarVotacion = async (req, res) => {
             });
         }
 
-        const votacion = await obtenerVotacionParaAdministrador(id);
+        const votacion = await obtenerVotacionPorId
+            (id);
 
         if (!votacion) {
             return res.status(404).json({
                 mensaje: 'Votación no encontrada'
             });
         }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacion
+        );
+
+        if (!usuarioAutorizado) return;
 
         if (votacion.estado !== 'votacion') {
             return res.status(400).json({
@@ -1197,12 +1361,14 @@ export const finalizarVotacion = async (req, res) => {
 
         const eventoSincronizado = await sincronizarEventoVotacion(
             votacion,
-            administrador
+            usuarioAutorizado
+
         );
 
         const novedadCreada = await crearNovedadCambioEtapa(
             votacion,
-            administrador,
+            usuarioAutorizado
+            ,
             `Finalizó la votación: ${votacion.titulo}`,
             `La votación de ${votacion.institucion} ha finalizado. Los resultados ya se encuentran disponibles para su consulta.`
         );
@@ -1212,13 +1378,12 @@ export const finalizarVotacion = async (req, res) => {
             votacion,
             totalDocentes,
             totalParticipantes,
-            novedadCreada
+            novedadCreada,
+            eventoSincronizado
         });
 
 
-    } catch (error) {
-        console.error('Error al finalizar votación:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al finalizar la votación'
         });
@@ -1310,9 +1475,7 @@ export const obtenerResultados = async (req, res) => {
             resultados
         });
 
-    } catch (error) {
-        console.error('Error al obtener resultados:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al obtener los resultados'
         });
@@ -1325,9 +1488,6 @@ export const obtenerResultados = async (req, res) => {
 
 export const revertirPreparacion = async (req, res) => {
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
-
         const { id } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -1343,6 +1503,14 @@ export const revertirPreparacion = async (req, res) => {
                 mensaje: 'Votación no encontrada'
             });
         }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacion
+        );
+
+        if (!usuarioAutorizado) return;
 
         if (votacion.estado !== 'trabajo_mesas') {
             return res.status(400).json({
@@ -1360,7 +1528,7 @@ export const revertirPreparacion = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error al volver a preparación:', error);
+        console.error('Error al revertir la votación:', error);
 
         return res.status(500).json({
             mensaje: 'Error al volver la votación a preparación'
@@ -1377,9 +1545,6 @@ export const eliminarVotacion = async (req, res) => {
     const session = await mongoose.startSession();
 
     try {
-        const administrador = await validarAdministrador(req, res);
-        if (!administrador) return;
-
         const { id } = req.params;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -1387,6 +1552,23 @@ export const eliminarVotacion = async (req, res) => {
                 mensaje: 'ID de votación inválido'
             });
         }
+
+        // Obtener la votación para comprobar la autorización.
+        const votacionParaAutorizar = await Votacion.findById(id);
+
+        if (!votacionParaAutorizar) {
+            return res.status(404).json({
+                mensaje: 'Votación no encontrada'
+            });
+        }
+
+        const usuarioAutorizado = await validarPermisoAdministrarVotacion(
+            req,
+            res,
+            votacionParaAutorizar
+        );
+
+        if (!usuarioAutorizado) return;
 
         let archivosPDF = [];
         let archivosMateriales = [];
@@ -1399,6 +1581,8 @@ export const eliminarVotacion = async (req, res) => {
                 error.statusCode = 404;
                 throw error;
             }
+
+            // Continúa aquí el contenido actual de la transacción.
 
             if (votacion.estado !== 'preparacion') {
                 const error = new Error(
@@ -1438,15 +1622,16 @@ export const eliminarVotacion = async (req, res) => {
                 votacionId: votacion._id
             }).session(session);
 
+            // Eliminar el evento asociado.
+            await Evento.deleteOne({
+                votacionFK: votacion._id
+            }).session(session);
+
             // Eliminar la votación.
             await Votacion.deleteOne({
                 _id: votacion._id
             }).session(session);
         });
-
-        await Evento.deleteOne({
-            votacionFK: votacion._id
-        }).session(session);
 
         // Una vez confirmada la eliminación en MongoDB,
         // eliminar los archivos físicos de los PDF.
@@ -1455,10 +1640,7 @@ export const eliminarVotacion = async (req, res) => {
                 await fs.unlink(archivo);
             } catch (errorArchivo) {
                 if (errorArchivo.code !== 'ENOENT') {
-                    console.error(
-                        `No se pudo eliminar el PDF ${archivo}:`,
-                        errorArchivo
-                    );
+                    continue;
                 }
             }
         }
@@ -1470,8 +1652,6 @@ export const eliminarVotacion = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error al eliminar votación:', error);
-
         return res.status(error.statusCode || 500).json({
             mensaje: error.statusCode
                 ? error.message
@@ -1497,8 +1677,6 @@ export const descargarMaterialVotacion = async (req, res) => {
             material.nombreOriginal,
             error => {
                 if (error && !res.headersSent) {
-                    console.error('Error al descargar material:', error);
-
                     res.status(500).json({
                         mensaje: 'Error al descargar el archivo'
                     });
@@ -1506,9 +1684,7 @@ export const descargarMaterialVotacion = async (req, res) => {
             }
         );
 
-    } catch (error) {
-        console.error('Error al descargar material de votación:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al obtener el archivo'
         });
@@ -1580,10 +1756,17 @@ const obtenerMaterialAutorizado = async (req, res) => {
         votacion.estado !== 'finalizada' &&
         String(votacion.institucion) !== String(usuario.institucion)
     ) {
-        res.status(404).json({
-            mensaje: 'Votación no encontrada'
+        const perteneceAMesa = await MesaPermanente.exists({
+            titulo: votacion.institucion,
+            integrantes: usuario._id
         });
-        return null;
+
+        if (!perteneceAMesa) {
+            res.status(404).json({
+                mensaje: 'Votación no encontrada'
+            });
+            return null;
+        }
     }
 
     // Los materiales pertenecen a la propia votación.
@@ -1643,9 +1826,7 @@ export const visualizarMaterialVotacion = async (req, res) => {
 
         return res.status(200).send(contenido);
 
-    } catch (error) {
-        console.error('Error al visualizar material de votación:', error);
-
+    } catch {
         return res.status(500).json({
             mensaje: 'Error al visualizar el material'
         });

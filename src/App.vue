@@ -5,16 +5,8 @@
         <div class="row justify-center full-width">
           <div class="col-11 flex items-center">
             <!-- Botón de menú -->
-            <q-btn
-              flat
-              dense
-              round
-              icon="menu"
-              aria-label="Menu"
-              @click="abrir_menu = true"
-              class="boton_menu q-mr-sm"
-              v-if="!abrir_menu"
-            />
+            <q-btn flat dense round icon="menu" aria-label="Menu" @click="abrir_menu = true" class="boton_menu q-mr-sm"
+              v-if="!abrir_menu" />
 
             <q-toolbar-title class="texto_atd flex items-center">
               <span class="q-ml-md">Asamblea Técnico Docente</span>
@@ -103,11 +95,13 @@ const authStore = useAuthStore();
 
 // Nombre completo del usuario
 const nombreUsuario = computed(() => {
+  if (!authStore.estaAutenticado) return 'Usuario';
+
   const usuario = authStore.usuario;
 
-  if (!usuario) return "Usuario";
+  if (!usuario) return 'Usuario';
 
-  return `${usuario.nombre || ""} ${usuario.apellido || ""}`.trim();
+  return `${usuario.nombre || ''} ${usuario.apellido || ''}`.trim();
 });
 
 // Navegación
@@ -130,17 +124,20 @@ const cerrarSesion = () => {
 .boton_menu {
   color: #101d3d;
 }
+
 .fondo_titulo {
   background-color: transparent !important;
   box-shadow: none !important;
   border-bottom: none !important;
 }
+
 .texto_atd {
   height: 10vh;
   max-height: 80px;
   color: #101d3d;
   font-size: 2rem;
 }
+
 .boton_usuario {
   position: absolute;
   right: 0;

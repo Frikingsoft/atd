@@ -10,8 +10,8 @@ const eventoSchema = new mongoose.Schema({
 
     descripcion: {
         type: String,
-        required: true,
-        trim: true
+        trim: true,
+        default: ''
     },
 
     fecha: {

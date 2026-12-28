@@ -81,7 +81,8 @@ const abrir_menu = inject('abrir_menu');
 const authStore = useAuthStore();
 
 const esAdministrador = computed(() => {
-  return authStore.usuario?.rol === 'admin';
+  return authStore.estaAutenticado &&
+    authStore.usuario?.rol === 'admin';
 });
 
 const subsistemas = [

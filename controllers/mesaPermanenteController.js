@@ -47,6 +47,29 @@ export const listarMesasPermanentes = async (req, res) => {
     }
 };
 
+// Obtener las instituciones para las que el usuario puede crear votaciones.
+export const obtenerMisInstituciones = async (req, res) => {
+    try {
+        const mesas = await MesaPermanente.find({
+            integrantes: req.user.id
+        })
+            .select('titulo')
+            .sort({ titulo: 1 })
+            .lean();
+
+        const instituciones = mesas.map(mesa => mesa.titulo);
+
+        return res.json({ instituciones });
+
+    } catch (error) {
+        console.error('Error al obtener las instituciones habilitadas:', error);
+
+        return res.status(500).json({
+            mensaje: 'No se pudieron obtener las instituciones habilitadas.'
+        });
+    }
+};
+
 // Añadir un docente a una mesa.
 export const agregarIntegrante = async (req, res) => {
     try {

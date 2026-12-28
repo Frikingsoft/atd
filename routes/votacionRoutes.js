@@ -103,7 +103,6 @@ router.get('/', listarVotaciones);
 // Crear votación con archivos adjuntos.
 router.post(
     '/',
-    autorizarRoles('admin'),
     upload.array('archivos', 10),
     crearVotacion
 );
@@ -114,43 +113,32 @@ router.get('/:id/resultados', obtenerResultados);
 // Editar votación y sus archivos adjuntos.
 router.put(
     '/:id',
-    autorizarRoles('admin'),
     upload.array('archivos', 10),
     editarVotacion
 );
 
-// Iniciar trabajo de mesas.
 router.patch(
     '/:id/iniciar-mesas',
-    autorizarRoles('admin'),
     iniciarTrabajoMesas
 );
 
-// Habilitar voto general.
 router.patch(
     '/:id/iniciar-votacion',
-    autorizarRoles('admin'),
     iniciarVotacion
 );
 
-// Finalizar votación.
 router.patch(
     '/:id/finalizar',
-    autorizarRoles('admin'),
     finalizarVotacion
 );
 
-// Volver de trabajo de mesas a preparación.
 router.patch(
     '/:id/revertir-preparacion',
-    autorizarRoles('admin'),
     revertirPreparacion
 );
 
-// Eliminar votación.
 router.delete(
     '/:id',
-    autorizarRoles('admin'),
     eliminarVotacion
 );
 
