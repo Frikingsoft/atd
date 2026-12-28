@@ -7,7 +7,7 @@ import Usuario from '../models/Usuario.js';
 const TITULOS_MESAS = [
     'UTU',
     'Secundaria',
-    'Primera'
+    'Primaria'
 ];
 
 // Crear automáticamente las mesas iniciales si todavía no existen.
