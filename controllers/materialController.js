@@ -85,9 +85,10 @@ export const listarMateriales = async (req, res) => {
         const puedeVerInactivos =
             esAdmin && incluirInactivos === 'true';
 
-        const filtro = puedeVerInactivos
-            ? {}
-            : { activo: true };
+        const filtro = {
+            activo: true,
+            origen: 'catalogo'
+        };
 
         // Filtro por estado: solamente disponible para administradores.
         if (esAdmin) {
@@ -349,7 +350,7 @@ export const cambiarEstadoMaterial = async (req, res) => {
             id,
             { activo },
             {
-                new: true,
+                returnDocument: 'after',
                 runValidators: true
             }
         );
@@ -359,7 +360,6 @@ export const cambiarEstadoMaterial = async (req, res) => {
                 mensaje: 'Material no encontrado'
             });
         }
-        console.log(activo)
 
         res.status(200).json({
 

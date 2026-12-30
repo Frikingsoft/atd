@@ -261,7 +261,7 @@ export const editarUsuario = async (req, res) => {
             id,
             datosActualizar,
             {
-                new: true,
+                returnDocument: 'after',
                 runValidators: true
             }
         ).select('-password');
@@ -320,7 +320,7 @@ export const cambiarRol = async (req, res) => {
             id,
             { rol },
             {
-                new: true,
+                returnDocument: 'after',
                 runValidators: true
             }
         ).select('-password');
@@ -374,7 +374,7 @@ export const cambiarEstado = async (req, res) => {
             id,
             { estado },
             {
-                new: true,
+                returnDocument: 'after',
                 runValidators: true
             }
         ).select('-password');

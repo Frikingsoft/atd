@@ -1040,7 +1040,6 @@ async function publicarDocumento() {
 
   } catch (error) {
     console.error('Error al publicar material:', error);
-    console.log('Respuesta del backend:', error.response?.data);
 
     const mensaje =
       error.response?.data?.mensaje ||

@@ -1,8 +1,7 @@
+
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import fs from 'fs/promises';
-import crypto from 'crypto';
 
 import {
     crearMesa,
@@ -21,30 +20,6 @@ import {
 
 const router = express.Router();
 
-const carpetaMesas = path.join(
-    process.cwd(),
-    'uploads',
-    'mesas'
-);
-
-// Crear carpeta de almacenamiento si no existe.
-await fs.mkdir(carpetaMesas, { recursive: true });
-
-// Configuración de almacenamiento.
-const almacenamiento = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, carpetaMesas);
-    },
-
-    filename: (req, file, cb) => {
-        const extension = path.extname(file.originalname).toLowerCase();
-
-        const nombreArchivo = `${Date.now()}-${crypto.randomUUID()}${extension}`;
-
-        cb(null, nombreArchivo);
-    }
-});
-
 // Validar que el archivo sea PDF.
 const filtroPDF = (req, file, cb) => {
     const extension = path.extname(file.originalname).toLowerCase();
@@ -59,8 +34,10 @@ const filtroPDF = (req, file, cb) => {
     cb(null, true);
 };
 
+// Almacenamiento temporal en memoria.
+// El archivo se enviará directamente a MongoDB GridFS.
 const upload = multer({
-    storage: almacenamiento,
+    storage: multer.memoryStorage(),
     fileFilter: filtroPDF,
     limits: {
         fileSize: 10 * 1024 * 1024,
@@ -71,59 +48,34 @@ const upload = multer({
 // Todas las rutas requieren autenticación.
 router.use(protegerRuta);
 
-// Crear mesa.
-// La autorización institucional se comprueba en el controlador.
-router.post(
-    '/votacion/:votacionId',
-    crearMesa
-);
+router.post('/votacion/:votacionId', crearMesa);
 
-// Listar mesas de una votación.
-router.get(
-    '/votacion/:votacionId',
-    listarMesas
-);
+router.get('/votacion/:votacionId', listarMesas);
 
-// Consultar una mesa.
-router.get(
-    '/:id',
-    obtenerMesa
-);
+router.get('/:id', obtenerMesa);
 
-// Editar datos, integrantes y puntos de una mesa.
-router.put(
-    '/:id',
-    editarMesa
-);
+router.put('/:id', editarMesa);
 
-// Subir o reemplazar el PDF.
-// Solo los docentes integrantes de la mesa pueden hacerlo.
+// Subir o reemplazar PDF.
 router.post(
     '/:id/documento',
     upload.single('archivo'),
     subirDocumento
 );
 
-// Descargar el PDF.
-router.get(
-    '/:id/documento',
-    descargarDocumento
-);
+// Descargar PDF desde GridFS.
+router.get('/:id/documento', descargarDocumento);
 
-// Habilitar corrección del PDF.
-// La autorización institucional se comprueba en el controlador.
+// Habilitar corrección.
 router.patch(
     '/:id/habilitar-correccion',
     habilitarCorreccion
 );
 
-// Eliminar mesa.
-router.delete(
-    '/:id',
-    eliminarMesa
-);
+// Eliminar mesa y su documento.
+router.delete('/:id', eliminarMesa);
 
-// Manejo de errores de Multer y validación de archivos.
+// Manejo de errores de Multer.
 router.use((error, req, res, next) => {
     if (error instanceof multer.MulterError) {
         return res.status(400).json({

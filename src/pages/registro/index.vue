@@ -69,10 +69,7 @@
         </q-input>
 
         <q-input v-model="password" label="Contraseña" :type="isPwd ? 'password' : 'text'" outlined bg-color="blue-1"
-          color="primary" class="input-custom" :rules="[
-            (val) => !!val || 'La contraseña es obligatoria',
-            (val) => val.length >= 6 || 'Mínimo 6 caracteres',
-          ]">
+          color="primary" class="input-custom" :rules="reglasPassword">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="lock" color="white" size="20px" />
@@ -148,14 +145,18 @@ const cargando = ref(false);
 const errorRegistro = ref("");
 const registroExitoso = ref("");
 
+const reglasPassword = [
+  (val) => !!val || "La contraseña es obligatoria",
+  (val) => val.length >= 8 || "Debe tener al menos 8 caracteres",
+  (val) => /[A-Z]/.test(val) || "Debe incluir al menos una mayúscula",
+  (val) => /[a-z]/.test(val) || "Debe incluir al menos una minúscula",
+  (val) => /[0-9]/.test(val) || "Debe incluir al menos un número",
+  (val) => /[^A-Za-z0-9]/.test(val) || "Debe incluir al menos un carácter especial",
+];
+
 const onSubmit = async () => {
   errorRegistro.value = "";
   registroExitoso.value = "";
-
-  if (password.value.length < 8) {
-    errorRegistro.value = "La contraseña debe tener al menos 8 caracteres";
-    return;
-  }
 
   if (password.value !== confirmPassword.value) {
     errorRegistro.value = "Las contraseñas no coinciden";

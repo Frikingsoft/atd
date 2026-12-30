@@ -1,9 +1,8 @@
-
 import express from 'express';
 import multer from 'multer';
-import path from 'path';
-import fs from 'node:fs/promises';
-import crypto from 'node:crypto';
+import path from 'node:path';
+import { validarArchivoSubido } from '../utils/validarArchivo.js';
+
 
 import {
     crearVotacion,
@@ -21,35 +20,30 @@ import {
 } from '../controllers/votacionController.js';
 
 import {
-    protegerRuta,
-    autorizarRoles
+    protegerRuta
 } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-const carpetaVotaciones = path.join(
-    process.cwd(),
-    'uploads',
-    'votaciones'
-);
-
-// Crear carpeta de almacenamiento si no existe.
-await fs.mkdir(carpetaVotaciones, { recursive: true });
-
 // Extensiones y tipos MIME permitidos.
 const tiposPermitidos = {
     '.pdf': ['application/pdf'],
+
     '.doc': ['application/msword'],
+
     '.docx': [
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     ],
+
     '.xls': [
         'application/vnd.ms-excel',
         'application/x-msexcel'
     ],
+
     '.xlsx': [
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     ],
+
     '.jpg': ['image/jpeg'],
     '.jpeg': ['image/jpeg'],
     '.png': ['image/png'],
@@ -57,23 +51,10 @@ const tiposPermitidos = {
     '.webp': ['image/webp']
 };
 
-// Configuración de almacenamiento.
-const almacenamiento = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, carpetaVotaciones);
-    },
-
-    filename: (req, file, cb) => {
-        const extension = path.extname(file.originalname).toLowerCase();
-        const nombreArchivo = `${Date.now()}-${crypto.randomUUID()}${extension}`;
-
-        cb(null, nombreArchivo);
-    }
-});
-
 // Validar extensión y tipo MIME.
 const filtroArchivos = (req, file, cb) => {
     const extension = path.extname(file.originalname).toLowerCase();
+
     const tiposMIME = tiposPermitidos[extension];
 
     if (!tiposMIME || !tiposMIME.includes(file.mimetype)) {
@@ -85,14 +66,35 @@ const filtroArchivos = (req, file, cb) => {
     cb(null, true);
 };
 
+// Los archivos se mantienen temporalmente en memoria.
+// El almacenamiento definitivo se realiza mediante GridFS.
 const upload = multer({
-    storage: almacenamiento,
-    fileFilter: filtroArchivos,
+    storage: multer.memoryStorage(),
+
     limits: {
         fileSize: 10 * 1024 * 1024,
         files: 10
-    }
+    },
+
+    fileFilter: filtroArchivos
 });
+
+const validarContenidoArchivos = async (req, res, next) => {
+    try {
+        const archivos = req.files || [];
+
+        for (const archivo of archivos) {
+            await validarArchivoSubido(archivo);
+        }
+
+        next();
+
+    } catch (error) {
+        return res.status(400).json({
+            mensaje: error.message || 'El contenido de uno de los archivos no es válido.'
+        });
+    }
+};
 
 // Todas las rutas requieren autenticación.
 router.use(protegerRuta);
@@ -100,53 +102,44 @@ router.use(protegerRuta);
 // Consultar votaciones.
 router.get('/', listarVotaciones);
 
-// Crear votación con archivos adjuntos.
+// Crear votación.
 router.post(
     '/',
     upload.array('archivos', 10),
+    validarContenidoArchivos,
     crearVotacion
 );
 
 // Consultar resultados.
 router.get('/:id/resultados', obtenerResultados);
 
-// Editar votación y sus archivos adjuntos.
+// Editar votación.
 router.put(
     '/:id',
     upload.array('archivos', 10),
+    validarContenidoArchivos,
     editarVotacion
 );
 
-router.patch(
-    '/:id/iniciar-mesas',
-    iniciarTrabajoMesas
-);
+// Cambiar etapas.
+router.patch('/:id/iniciar-mesas', iniciarTrabajoMesas);
 
-router.patch(
-    '/:id/iniciar-votacion',
-    iniciarVotacion
-);
+router.patch('/:id/iniciar-votacion', iniciarVotacion);
 
-router.patch(
-    '/:id/finalizar',
-    finalizarVotacion
-);
+router.patch('/:id/finalizar', finalizarVotacion);
 
-router.patch(
-    '/:id/revertir-preparacion',
-    revertirPreparacion
-);
+router.patch('/:id/revertir-preparacion', revertirPreparacion);
 
-router.delete(
-    '/:id',
-    eliminarVotacion
-);
+// Eliminar votación.
+router.delete('/:id', eliminarVotacion);
 
+// Descargar material.
 router.get(
     '/:id/materiales/:materialId/descargar',
     descargarMaterialVotacion
 );
 
+// Visualizar material.
 router.get(
     '/:id/materiales/:materialId/visualizar',
     visualizarMaterialVotacion
@@ -155,7 +148,7 @@ router.get(
 // Consultar una votación específica.
 router.get('/:id', obtenerVotacion);
 
-// Manejo de errores de Multer y validación de archivos.
+// Manejo de errores de Multer.
 router.use((error, req, res, next) => {
     if (error instanceof multer.MulterError) {
         let mensaje = 'Error al cargar los archivos';

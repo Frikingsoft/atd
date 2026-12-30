@@ -64,6 +64,7 @@ export const useAuthStore = defineStore('auth', {
       return respuesta.data;
     },
 
+    // El perfil siempre se obtiene desde el backend.
     async obtenerPerfil() {
       const respuesta = await api.get('/auth/profile');
 
@@ -77,19 +78,40 @@ export const useAuthStore = defineStore('auth', {
       return this.usuario;
     },
 
+    // Fuerza una nueva comprobación de identidad y rol.
+    async actualizarPerfilVerificado() {
+      if (!this.token || tokenEstaExpirado(this.token)) {
+        this.logout();
+        return false;
+      }
+
+      try {
+        await this.obtenerPerfil();
+        this.sesionVerificada = true;
+        return true;
+      } catch (error) {
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          this.logout();
+          return false;
+        }
+
+        throw error;
+      }
+    },
+
     async validarSesion() {
       if (!this.token) {
         this.logout();
         return false;
       }
 
-      // Primero comprobamos la expiración local del token.
       if (tokenEstaExpirado(this.token)) {
         this.logout();
         return false;
       }
 
-      // No consultar nuevamente si la sesión ya fue verificada.
       if (this.sesionVerificada) {
         return true;
       }
@@ -108,8 +130,6 @@ export const useAuthStore = defineStore('auth', {
           return false;
         }
 
-        // Si el backend no responde, ocultamos los datos
-        // del usuario, pero conservamos el token.
         this.usuario = null;
         this.sesionVerificada = false;
 

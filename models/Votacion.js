@@ -1,57 +1,4 @@
-
 import mongoose from 'mongoose';
-
-// Archivos adjuntos propios de cada votación
-const materialSchema = new mongoose.Schema({
-    nombreOriginal: {
-        type: String,
-        required: [true, 'El nombre del archivo es obligatorio'],
-        trim: true
-    },
-
-    nombreAlmacenado: {
-        type: String,
-        required: true
-    },
-
-    archivoUrl: {
-        type: String,
-        required: true
-    },
-
-    ubicacionArchivo: {
-        type: String,
-        required: true
-    },
-
-    tipoArchivo: {
-        type: String,
-        required: true,
-        enum: ['PDF', 'Word', 'Excel', 'Imagen']
-    },
-
-    mimeType: {
-        type: String,
-        required: true
-    },
-
-    extension: {
-        type: String,
-        trim: true,
-        lowercase: true
-    },
-
-    tamano: {
-        type: Number,
-        required: true
-    },
-
-    fechaSubida: {
-        type: Date,
-        default: Date.now
-    }
-}, { timestamps: true });
-
 
 const puntoSchema = new mongoose.Schema({
     texto: {
@@ -68,7 +15,6 @@ const puntoSchema = new mongoose.Schema({
         maxlength: 2000
     }
 });
-
 
 const votacionSchema = new mongoose.Schema({
     titulo: {
@@ -91,11 +37,11 @@ const votacionSchema = new mongoose.Schema({
         trim: true
     },
 
-    // Archivos subidos directamente a esta votación
-    materiales: {
-        type: [materialSchema],
-        default: []
-    },
+    // Referencias a documentos de la colección Material.
+    materiales: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Material'
+    }],
 
     puntos: {
         type: [puntoSchema],
@@ -131,7 +77,6 @@ const votacionSchema = new mongoose.Schema({
 
 }, { timestamps: true });
 
-
 votacionSchema.index({
     institucion: 1,
     estado: 1,
@@ -141,7 +86,6 @@ votacionSchema.index({
 votacionSchema.index({
     creador: 1
 });
-
 
 const Votacion = mongoose.model('Votacion', votacionSchema);
 

@@ -2,7 +2,6 @@
 import mongoose from 'mongoose';
 
 const documentoPDFSchema = new mongoose.Schema({
-
     nombreOriginal: {
         type: String,
         required: true,
@@ -14,12 +13,12 @@ const documentoPDFSchema = new mongoose.Schema({
         required: true
     },
 
-    archivoUrl: {
-        type: String,
-        required: true
+    archivoId: {
+        type: mongoose.Schema.Types.ObjectId,
+        default: null
     },
 
-    ubicacionArchivo: {
+    archivoUrl: {
         type: String,
         required: true
     },

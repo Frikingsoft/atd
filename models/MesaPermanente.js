@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const mesaPermanenteSchema = new mongoose.Schema({
@@ -16,8 +15,6 @@ const mesaPermanenteSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
-
-mesaPermanenteSchema.index({ titulo: 1 }, { unique: true });
 
 const MesaPermanente = mongoose.model(
     'MesaPermanente',

@@ -244,6 +244,7 @@ export const listarVotosPorVotacion = async (req, res) => {
             !instituciones.includes(votacion.institucion)
         ) {
             return res.status(403).json({
+                codigo: 'PERMISOS_INSUFICIENTES',
                 mensaje: 'No tenés autorización para consultar la participación administrativa de esta votación.'
             });
         }

@@ -16,8 +16,8 @@
 
         <q-space />
 
-        <q-btn v-if="rolUsuario === 'admin'" unelevated color="primary" icon="settings" label="Administrar votaciones"
-          class="q-mr-sm" @click="router.push('/votaciones/administrar')" />
+        <q-btn v-if="puedeAdministrarVotaciones" unelevated color="primary" icon="settings"
+          label="Administrar votaciones" class="q-mr-sm" @click="router.push('/votaciones/administrar')" />
 
         <q-btn flat round dense icon="refresh" color="primary" :loading="cargando" @click="cargarDatos">
           <q-tooltip>Actualizar información</q-tooltip>
@@ -624,6 +624,53 @@
             <div v-else class="text-body2 text-grey-7">
               No hay resultados disponibles.
             </div>
+
+
+            <!-- Docentes que no completaron su participación -->
+            <div v-if="puedeVerDocentesPendientes" class="q-mt-lg">
+              <q-separator class="q-mb-md" />
+
+              <div class="row items-center q-mb-md">
+                <div class="col text-subtitle1 text-weight-bold text-atd">
+                  <q-icon name="person_search" size="20px" class="q-mr-xs" />
+                  Docentes pendientes de votar
+                </div>
+
+                <q-badge color="orange-8" :label="docentesPendientes.length" />
+              </div>
+
+              <div v-if="docentesPendientes.length" class="column q-gutter-sm">
+                <q-expansion-item v-for="docente in docentesPendientes" :key="docente.docenteId" expand-separator
+                  icon="person" :label="docente.nombre" :caption="`Cédula: ${docente.cedula || 'No disponible'}`"
+                  header-class="text-atd text-weight-medium">
+                  <div class="q-pa-md bg-grey-1">
+                    <div class="text-caption text-grey-7 q-mb-sm">
+                      Puntos pendientes de votar
+                    </div>
+
+                    <q-list dense separator>
+                      <q-item v-for="punto in docente.puntosPendientes" :key="punto.puntoId">
+                        <q-item-section avatar>
+                          <q-icon name="pending_actions" color="orange-8" />
+                        </q-item-section>
+
+                        <q-item-section>
+                          <q-item-label>
+                            {{ punto.texto }}
+                          </q-item-label>
+                        </q-item-section>
+                      </q-item>
+                    </q-list>
+                  </div>
+                </q-expansion-item>
+              </div>
+
+              <div v-else class="q-pa-md bg-green-1 rounded-borders text-positive">
+                <q-icon name="verified" size="20px" class="q-mr-xs" />
+                Todos los docentes completaron su participación.
+              </div>
+            </div>
+
           </q-card>
 
         </template>
@@ -819,6 +866,8 @@ const mesas = ref([]);
 const participacion = ref(null);
 const participacionPuntos = ref([]);
 const resultados = ref([]);
+const docentesPendientes = ref([]);
+const puedeVerDocentesPendientes = ref(false);
 const misVotos = ref([]);
 
 const cargando = ref(false);
@@ -846,6 +895,46 @@ const materialUrl = ref(null);
 
 const cargandoMaterial = ref(null);
 const descargandoMaterial = ref(null);
+
+const institucionesAdministrables = ref([]);
+const cargandoPermisosAdministracion = ref(false);
+
+const puedeAdministrarVotaciones = computed(() => {
+  if (rolUsuario.value === 'admin') return true;
+
+  if (rolUsuario.value !== 'docente') return false;
+
+  return institucionesAdministrables.value.length > 0;
+});
+
+async function cargarPermisosAdministracion() {
+  if (rolUsuario.value !== 'docente') {
+    institucionesAdministrables.value = [];
+    return;
+  }
+
+  cargandoPermisosAdministracion.value = true;
+
+  try {
+    const { data } = await api.get(
+      '/mesas-permanentes/mis-instituciones'
+    );
+
+    institucionesAdministrables.value = Array.isArray(data)
+      ? data
+      : data?.instituciones || [];
+
+  } catch (error) {
+    console.error(
+      'Error al consultar instituciones administrables:',
+      error
+    );
+
+    institucionesAdministrables.value = [];
+  } finally {
+    cargandoPermisosAdministracion.value = false;
+  }
+}
 
 // --------------------------------------------------
 // USUARIO
@@ -1249,6 +1338,17 @@ async function cargarResultados() {
       `/votaciones/${id}/resultados`
     );
 
+    // Información nominal de docentes pendientes.
+    // El permiso lo determina el backend.
+    puedeVerDocentesPendientes.value =
+      data.puedeVerDocentesPendientes === true;
+
+    docentesPendientes.value =
+      puedeVerDocentesPendientes.value &&
+        Array.isArray(data.docentesPendientes)
+        ? data.docentesPendientes
+        : [];
+
     const fuente = Array.isArray(data.resultados)
       ? data.resultados
       : [];
@@ -1283,6 +1383,8 @@ async function cargarResultados() {
 
     resultados.value = [];
     totalVotosEmitidos.value = 0;
+    docentesPendientes.value = [];
+    puedeVerDocentesPendientes.value = false;
 
     mostrarMensaje(
       error.response?.data?.mensaje ||
@@ -1696,8 +1798,11 @@ watch(
   }
 );
 
-onMounted(() => {
-  cargarVotaciones();
+onMounted(async () => {
+  await Promise.all([
+    cargarPermisosAdministracion(),
+    cargarVotaciones()
+  ]);
 });
 
 onBeforeUnmount(() => {

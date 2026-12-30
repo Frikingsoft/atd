@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const materialSchema = new mongoose.Schema({
@@ -26,6 +25,8 @@ const materialSchema = new mongoose.Schema({
         enum: ['PDF', 'Word', 'Excel', 'Imagen']
     },
 
+    // Para materiales generales sigue siendo el nombre del archivo local.
+    // Para votaciones guardaremos aquí el identificador de GridFS.
     ubicacionArchivo: {
         type: String,
         required: true
@@ -51,48 +52,61 @@ const materialSchema = new mongoose.Schema({
     fechaSubida: {
         type: Date,
         default: Date.now
+    },
+
+    // Distingue el catálogo general de los adjuntos de votaciones.
+    origen: {
+        type: String,
+        enum: ['catalogo', 'votacion'],
+        default: 'catalogo',
+        required: true
+    },
+
+    // Solo se completa cuando el material pertenece a una votación.
+    votacionFK: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Votacion',
+        default: null
+    },
+
+    // Identificador del archivo almacenado en GridFS.
+    // Los materiales generales existentes pueden seguir sin este campo.
+    gridFsId: {
+        type: mongoose.Schema.Types.ObjectId,
+        default: null
+    },
+
+    mimeType: {
+        type: String,
+        default: null
+    },
+
+    extension: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        default: null
+    },
+
+    tamano: {
+        type: Number,
+        default: null
+    },
+
+    nombreOriginal: {
+        type: String,
+        default: null,
+        trim: true
     }
+}, { timestamps: true });
 
-}, {
-    timestamps: true
-});
+materialSchema.index({ fechaSubida: -1 });
+materialSchema.index({ titulo: 1 });
+materialSchema.index({ activo: 1 });
+materialSchema.index({ categoria: 1 });
+materialSchema.index({ tipoArchivo: 1 });
 
-// ======================================
-// ÍNDICES PARA OPTIMIZAR LAS CONSULTAS
-// ======================================
-
-// Ordenamiento por fecha: recientes y antiguos.
-materialSchema.index({
-    fechaSubida: -1,
-    _id: -1
-});
-
-// Ordenamiento alfabético por título.
-materialSchema.index({
-    titulo: 1,
-    _id: 1
-});
-
-// Filtro por estado y ordenamiento por fecha.
-materialSchema.index({
-    activo: 1,
-    fechaSubida: -1,
-    _id: -1
-});
-
-// Filtro por categoría y ordenamiento por fecha.
-materialSchema.index({
-    categoria: 1,
-    fechaSubida: -1,
-    _id: -1
-});
-
-// Filtro por tipo de archivo y ordenamiento por fecha.
-materialSchema.index({
-    tipoArchivo: 1,
-    fechaSubida: -1,
-    _id: -1
-});
+materialSchema.index({ origen: 1, votacionFK: 1 });
 
 const Material = mongoose.model('Material', materialSchema);
 

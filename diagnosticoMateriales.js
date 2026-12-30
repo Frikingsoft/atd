@@ -8,11 +8,6 @@ dotenv.config();
 async function ejecutarDiagnostico() {
     try {
         await mongoose.connect(process.env.MONGODB_URI);
-
-        console.log('\n======================================');
-        console.log(' DIAGNÓSTICO DE CONSULTAS DE MATERIALES');
-        console.log('======================================\n');
-
         // Obtener valores reales para probar los filtros.
         const categoria = await Material.distinct('categoria', {
             activo: true
@@ -84,9 +79,6 @@ async function ejecutarDiagnostico() {
         ];
 
         for (const prueba of pruebas) {
-            console.log('\n--------------------------------------');
-            console.log(prueba.nombre);
-            console.log('--------------------------------------');
 
             const resultado = await prueba.consulta
                 .explain('executionStats');

@@ -49,9 +49,6 @@ async function migrar() {
                 const nombreNuevo = corregirNombreArchivo(nombreAnterior);
 
                 if (nombreNuevo !== nombreAnterior) {
-                    console.log('\nVotación:', votacion.titulo);
-                    console.log('Antes:  ', nombreAnterior);
-                    console.log('Después:', nombreNuevo);
 
                     if (!SOLO_PREVISUALIZAR) {
                         material.nombreOriginal = nombreNuevo;

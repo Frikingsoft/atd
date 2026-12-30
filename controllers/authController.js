@@ -23,59 +23,159 @@ const hashToken = (token) =>
     crypto.createHash('sha256').update(token).digest('hex');
 
 // ---------- REGISTRO ----------
+
 export const register = async (req, res) => {
     try {
         const {
-            nombre, apellido, email, password,
-            cedula, institucion, departamento
-        } = req.body;
+            nombre,
+            apellido,
+            email,
+            password,
+            cedula,
+            institucion,
+            departamento
+        } = req.body || {};
 
-        if (!nombre || !apellido || !email || !password || !cedula) {
+        // -----------------------------------------
+        // VALIDACIÓN DE TIPOS Y CAMPOS OBLIGATORIOS
+        // -----------------------------------------
+
+        const campos = {
+            nombre,
+            apellido,
+            email,
+            password,
+            cedula
+        };
+
+        const camposFaltantes = Object.entries(campos)
+            .filter(([campo, valor]) =>
+                typeof valor !== 'string' || !valor.trim()
+            )
+            .map(([campo]) => campo);
+
+        if (camposFaltantes.length > 0) {
             return res.status(400).json({
-                mensaje: 'Todos los campos obligatorios deben completarse'
+                mensaje: `Debés completar los siguientes campos: ${camposFaltantes.join(', ')}`,
+                campos: camposFaltantes
             });
         }
 
-        if (password.length < 8) {
+        const nombreLimpio = nombre.trim();
+        const apellidoLimpio = apellido.trim();
+        const emailLimpio = email.trim().toLowerCase();
+        const cedulaLimpia = cedula.trim();
+
+        // -----------------------------------------
+        // VALIDACIÓN DE FORMATO
+        // -----------------------------------------
+
+        const formatoEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!formatoEmail.test(emailLimpio)) {
             return res.status(400).json({
-                mensaje: 'La contraseña debe tener al menos 8 caracteres'
+                mensaje: 'El formato del correo electrónico no es válido'
             });
         }
+
+        // -----------------------------------------
+        // VALIDACIÓN DE CONTRASEÑA
+        // -----------------------------------------
+
+        const requisitosPassword = [
+            {
+                valido: [...password].length >= 8,
+                mensaje: 'Debe tener al menos 8 caracteres'
+            },
+            {
+                valido: /[A-Z]/.test(password),
+                mensaje: 'Debe incluir al menos una letra mayúscula'
+            },
+            {
+                valido: /[a-z]/.test(password),
+                mensaje: 'Debe incluir al menos una letra minúscula'
+            },
+            {
+                valido: /[0-9]/.test(password),
+                mensaje: 'Debe incluir al menos un número'
+            },
+            {
+                valido: /[^A-Za-z0-9]/.test(password),
+                mensaje: 'Debe incluir al menos un carácter especial'
+            }
+        ];
+
+        const requisitosIncumplidos = requisitosPassword
+            .filter(requisito => !requisito.valido)
+            .map(requisito => requisito.mensaje);
+
+        if (requisitosIncumplidos.length > 0) {
+            return res.status(400).json({
+                mensaje: `La contraseña no cumple los requisitos: ${requisitosIncumplidos.join('. ')}.`,
+                errores: requisitosIncumplidos
+            });
+        }
+
+        // -----------------------------------------
+        // COMPROBAR USUARIO EXISTENTE
+        // -----------------------------------------
 
         const existeUsuario = await Usuario.findOne({
             $or: [
-                { email: email.toLowerCase().trim() },
-                { cedula: cedula.trim() }
+                { email: emailLimpio },
+                { cedula: cedulaLimpia }
             ]
         });
 
         if (existeUsuario) {
             return res.status(409).json({
-                mensaje: 'El email o la cédula ya están registrados'
+                mensaje: 'El correo electrónico o la cédula ya están registrados'
             });
         }
 
+        // -----------------------------------------
+        // HASH DE CONTRASEÑA
+        // -----------------------------------------
+
         const passwordHash = await bcrypt.hash(password, 12);
 
-        // Token de verificación (hasheado en BD, en claro solo en el correo)
+        // -----------------------------------------
+        // GENERAR TOKEN DE VERIFICACIÓN
+        // -----------------------------------------
+
         const { token, hashed } = generateVerificationToken();
-        const horas = Number(process.env.EMAIL_VERIFICATION_EXPIRES_HOURS) || 24;
+
+        const horas =
+            Number(process.env.EMAIL_VERIFICATION_EXPIRES_HOURS) || 24;
+
+        // -----------------------------------------
+        // CREAR USUARIO
+        // -----------------------------------------
 
         const usuario = await Usuario.create({
-            nombre,
-            apellido,
-            email: email.toLowerCase().trim(),
+            nombre: nombreLimpio,
+            apellido: apellidoLimpio,
+            email: emailLimpio,
             password: passwordHash,
-            cedula: cedula.trim(),
-            institucion,
-            departamento,
+            cedula: cedulaLimpia,
+            institucion: typeof institucion === 'string'
+                ? institucion.trim()
+                : '',
+            departamento: typeof departamento === 'string'
+                ? departamento.trim()
+                : '',
             rol: 'docente',
             estado: 'pendiente',
             emailVerificationToken: hashed,
-            emailVerificationExpires: new Date(Date.now() + horas * 60 * 60 * 1000)
+            emailVerificationExpires: new Date(
+                Date.now() + horas * 60 * 60 * 1000
+            )
         });
 
-        // Enviar correo (si falla, no bloqueamos el registro)
+        // -----------------------------------------
+        // ENVIAR CORREO DE VERIFICACIÓN
+        // -----------------------------------------
+
         try {
             await sendVerificationEmail({
                 to: usuario.email,
@@ -83,7 +183,10 @@ export const register = async (req, res) => {
                 token
             });
         } catch (mailError) {
-            console.error('Error enviando email de verificación:', mailError);
+            console.error(
+                'Error enviando email de verificación:',
+                mailError
+            );
         }
 
         return res.status(201).json({
@@ -99,10 +202,21 @@ export const register = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(error);
-        return res.status(500).json({ mensaje: 'Error al registrar usuario' });
+        console.error('Error al registrar usuario:', error);
+
+        // Protección ante registros simultáneos con el mismo email o cédula.
+        if (error.code === 11000) {
+            return res.status(409).json({
+                mensaje: 'El correo electrónico o la cédula ya están registrados'
+            });
+        }
+
+        return res.status(500).json({
+            mensaje: 'Error al registrar usuario'
+        });
     }
 };
+
 
 // ---------- VERIFICAR EMAIL ----------
 // GET /api/auth/verificar-email?token=...
@@ -219,9 +333,26 @@ export const login = async (req, res) => {
             return res.status(401).json({ mensaje: 'Credenciales incorrectas' });
         }
 
-        if (usuario.estado !== 'activo') {
+        if (usuario.estado === 'suspendido') {
             return res.status(403).json({
+                codigo: 'CUENTA_NO_ACTIVA',
+                mensaje: 'Tu cuenta está suspendida. Contactá con un administrador.'
+            });
+        }
+
+        if (usuario.estado === 'pendiente') {
+            return res.status(403).json({
+                codigo: 'CUENTA_NO_ACTIVA',
                 mensaje: 'Tu cuenta todavía no está habilitada. Verificá tu correo.'
+            });
+        }
+
+        const rolesPermitidos = ['admin', 'docente'];
+
+        if (!rolesPermitidos.includes(usuario.rol)) {
+            return res.status(403).json({
+                codigo: 'ROL_NO_VALIDO',
+                mensaje: 'Tu cuenta tiene un rol no permitido. Contactá con un administrador.'
             });
         }
 

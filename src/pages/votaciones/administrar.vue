@@ -283,7 +283,7 @@
                           Participaron
                         </div>
                         <div class="text-h5">
-                          {{ resultados.totalParticipantes }}
+                          {{ resultados.totalCompletaron }}
                         </div>
                       </div>
 
@@ -292,7 +292,7 @@
                           No participaron
                         </div>
                         <div class="text-h5">
-                          {{ resultados.faltanVotar }}
+                          {{ totalNoParticiparon }}
                         </div>
                       </div>
 
@@ -301,49 +301,135 @@
                           Participación
                         </div>
                         <div class="text-h5">
-                          {{ resultados.porcentajeParticipacion }}%
+                          {{ porcentajeParticipacion.toFixed(2).replace('.', ',') }}%
                         </div>
                       </div>
                     </div>
 
-                    <q-linear-progress class="q-mt-md" rounded size="12px"
-                      :value="resultados.porcentajeParticipacion / 100" color="primary" track-color="grey-3" />
+                    <q-linear-progress class="q-mt-md" rounded size="12px" :value="porcentajeParticipacion / 100"
+                      color="primary" track-color="grey-3" />
                   </q-card-section>
 
                   <q-separator />
 
+
+
                   <q-card-section>
-                    <div class="text-subtitle1 q-mb-md">
-                      Distribución de votos
+                    <div class="row items-center q-mb-md">
+                      <q-icon name="bar_chart" size="20px" class="q-mr-xs" />
+
+                      <div class="text-subtitle1 text-weight-bold text-atd">
+                        Distribución de votos
+                      </div>
                     </div>
 
                     <div class="text-caption text-grey-7 q-mb-md">
                       Total de votos emitidos: {{ resultados.totalVotosEmitidos }}
                     </div>
 
-                    <div v-for="opcion in resultados.resultados" :key="opcion.opcionId" class="q-mb-lg">
-                      <div class="row items-center justify-between q-mb-xs">
-                        <div class="text-weight-medium">
-                          {{ opcion.texto }}
-                        </div>
-
-                        <div>
-                          <strong>{{ opcion.cantidadVotos }}</strong>
-                          <span class="text-grey-7">
-                            ({{ opcion.porcentaje }}%)
-                          </span>
-                        </div>
+                    <div v-for="punto in resultados.resultados" :key="punto.puntoId" class="q-mb-xl">
+                      <div class="text-subtitle2 text-weight-bold text-atd q-mb-md">
+                        {{ punto.texto }}
                       </div>
 
-                      <q-linear-progress rounded size="16px" :value="opcion.porcentaje / 100" :color="opcion.opcionId === 'favor'
-                        ? 'positive'
-                        : opcion.opcionId === 'contra'
-                          ? 'negative'
-                          : 'grey-6'
-                        " track-color="grey-3" />
+                      <div class="text-caption text-grey-7 q-mb-md">
+                        {{ punto.totalVotosEmitidos }} votos registrados
+                        · {{ punto.porcentajeParticipacion }}% de participación
+                      </div>
+
+                      <div v-for="opcion in punto.opciones" :key="opcion.opcionId" class="q-mb-md">
+                        <div class="row items-center justify-between q-mb-xs">
+                          <div class="row items-center">
+                            <q-icon :name="
+              opcion.opcionId === 'favor'
+                                ? 'thumb_up'
+                                : opcion.opcionId === 'contra'
+                                  ? 'thumb_down'
+                                  : 'remove_circle_outline'
+                              " :color="
+              opcion.opcionId === 'favor'
+                                  ? 'positive'
+                                  : opcion.opcionId === 'contra'
+                                    ? 'negative'
+                                    : 'grey-6'
+                                " size="18px" class="q-mr-xs" />
+
+                            <span class="text-weight-medium">
+                              {{ opcion.texto }}
+                            </span>
+                          </div>
+
+                          <div>
+                            <strong>{{ opcion.cantidadVotos }}</strong>
+
+                            <span class="text-grey-7">
+                              ({{ opcion.porcentaje }}%)
+                            </span>
+                          </div>
+                        </div>
+
+                        <q-linear-progress :value="opcion.porcentaje / 100" :color="
+          opcion.opcionId === 'favor'
+                            ? 'positive'
+                            : opcion.opcionId === 'contra'
+                              ? 'negative'
+                              : 'grey-6'
+                          " track-color="grey-3" rounded size="8px" />
+                      </div>
                     </div>
                   </q-card-section>
+
+
                 </q-card>
+
+
+                <!-- DOCENTES PENDIENTES DE VOTAR -->
+                <template v-if="puedeVerDocentesPendientes">
+                  <q-separator />
+
+                  <q-card-section>
+                    <div class="row items-center justify-between q-mb-md">
+                      <div class="text-subtitle1 text-weight-bold">
+                        <q-icon name="person_search" size="20px" class="q-mr-xs" />
+                        Docentes pendientes de votar
+                      </div>
+
+                      <q-badge color="orange-8" :label="docentesPendientes.length" />
+                    </div>
+
+                    <div v-if="docentesPendientes.length" class="column q-gutter-sm">
+                      <q-expansion-item v-for="docente in docentesPendientes" :key="docente.docenteId" expand-separator
+                        icon="person" :label="docente.nombre" :caption="`Cédula: ${docente.cedula || 'No disponible'}`"
+                        header-class="text-weight-medium">
+                        <div class="q-pa-md bg-grey-1">
+                          <div class="text-caption text-grey-7 q-mb-sm">
+                            Puntos pendientes de votar
+                          </div>
+
+                          <q-list dense separator>
+                            <q-item v-for="punto in docente.puntosPendientes" :key="punto.puntoId">
+                              <q-item-section avatar>
+                                <q-icon name="pending_actions" color="orange-8" />
+                              </q-item-section>
+
+                              <q-item-section>
+                                <q-item-label>
+                                  {{ punto.texto }}
+                                </q-item-label>
+                              </q-item-section>
+                            </q-item>
+                          </q-list>
+                        </div>
+                      </q-expansion-item>
+                    </div>
+
+                    <div v-else class="q-pa-md bg-green-1 rounded-borders text-positive">
+                      <q-icon name="verified" size="20px" class="q-mr-xs" />
+                      Todos los docentes completaron su participación.
+                    </div>
+                  </q-card-section>
+                </template>
+
 
                 <div v-if="votacionActual?.estado === 'finalizada' && cargandoResultados" class="q-pa-md text-center">
                   <q-spinner color="primary" size="32px" />
@@ -1159,6 +1245,7 @@ import { useAuthStore } from '../../stores/auth';
 const $q = useQuasar();
 const authStore = useAuthStore();
 
+
 // Administrador global: puede gestionar todas las instituciones.
 const esAdministrador = computed(() =>
   authStore.estaAutenticado &&
@@ -1216,6 +1303,8 @@ const institucionDocentesCargada = ref('');
 
 const resultados = ref(null);
 const cargandoResultados = ref(false);
+const docentesPendientes = ref([]);
+const puedeVerDocentesPendientes = ref(false);
 
 const cargandoInicial = ref(true);
 const cargandoVotaciones = ref(false);
@@ -1286,6 +1375,32 @@ const votacionesFiltradas = computed(() => {
       coincideEstado
     );
   });
+});
+
+const porcentajeParticipacion = computed(() => {
+  const habilitados = Number(
+    resultados.value?.totalDocentesHabilitados || 0
+  );
+
+  const participantes = Number(
+    resultados.value?.totalCompletaron || 0
+  );
+
+  return habilitados > 0
+    ? Math.min(100, (participantes / habilitados) * 100)
+    : 0;
+});
+
+const totalNoParticiparon = computed(() => {
+  const habilitados = Number(
+    resultados.value?.totalDocentesHabilitados || 0
+  );
+
+  const participantes = Number(
+    resultados.value?.totalCompletaron || 0
+  );
+
+  return Math.max(0, habilitados - participantes);
 });
 
 const votacionSeleccionada = computed(() =>
@@ -1426,8 +1541,13 @@ const pdfPreviewUrl = ref('');
 const nombrePDF = ref('');
 
 
+
 async function cargarResultados(votacionId) {
   cargandoResultados.value = true;
+
+  // Limpiar datos de una selección anterior.
+  docentesPendientes.value = [];
+  puedeVerDocentesPendientes.value = false;
 
   try {
     const { data } = await api.get(
@@ -1435,8 +1555,22 @@ async function cargarResultados(votacionId) {
     );
 
     resultados.value = data;
+
+    // El backend determina si el usuario puede consultar
+    // los datos personales de los docentes pendientes.
+    puedeVerDocentesPendientes.value =
+      data.puedeVerDocentesPendientes === true;
+
+    docentesPendientes.value =
+      puedeVerDocentesPendientes.value &&
+        Array.isArray(data.docentesPendientes)
+        ? data.docentesPendientes
+        : [];
+
   } catch (err) {
     resultados.value = null;
+    docentesPendientes.value = [];
+    puedeVerDocentesPendientes.value = false;
 
     mostrarError(
       mensajeError(err, 'No se pudieron cargar los resultados.')
@@ -1445,6 +1579,7 @@ async function cargarResultados(votacionId) {
     cargandoResultados.value = false;
   }
 }
+
 
 // --------------------------------------------------
 // UTILIDADES
@@ -1812,6 +1947,9 @@ async function seleccionarVotacion(id) {
     votacionSeleccionadaId.value = null;
     votacionActual.value = null;
     mesas.value = [];
+    resultados.value = null;
+    docentesPendientes.value = [];
+    puedeVerDocentesPendientes.value = false;
     return;
   }
 
@@ -1960,10 +2098,24 @@ function abrirEditarPuntos() {
 }
 
 function quitarMaterialExistente(materialId) {
+  const material = votacionActual.value?.materiales?.find(
+    item => obtenerId(item) === obtenerId(materialId)
+  );
+
+  if (!material) return;
+
+  const confirmar = window.confirm(
+    `¿Estás seguro de que querés quitar el archivo "${material.nombreOriginal}" de esta votación?`
+  );
+
+  if (!confirmar) return;
+
   formVotacion.value.materialesConservar =
     formVotacion.value.materialesConservar.filter(
-      id => id !== materialId
+      id => obtenerId(id) !== obtenerId(materialId)
     );
+
+  mostrarMensaje('El archivo se quitará al guardar los cambios.');
 }
 
 function agregarPunto() {
@@ -1974,7 +2126,22 @@ function agregarPunto() {
 }
 
 function eliminarPunto(index) {
-  formVotacion.value.puntos.splice(index, 1);
+  const puntos = formVotacion.value.puntos || [];
+  const punto = puntos[index];
+
+  if (!punto) return;
+
+  const nombrePunto = textoSeguro(punto.texto).trim() ||
+    `Punto ${index + 1}`;
+
+  const confirmar = window.confirm(
+    `¿Estás seguro de que querés eliminar el "${nombrePunto}"?\n\n` +
+    'Esta modificación se aplicará a la votación cuando guardes los cambios.'
+  );
+
+  if (!confirmar) return;
+
+  puntos.splice(index, 1);
 }
 
 async function guardarPuntos() {
@@ -2197,13 +2364,9 @@ async function guardarVotacion() {
 
     await cargarDetalleVotacion(nuevaVotacion._id);
 
-  } catch (err) {
-    mostrarError(
-      mensajeError(
-        err,
-        'No se pudo completar la operación.'
-      )
-    );
+  } catch (error) {
+    console.error('ERROR AL EDITAR VOTACIÓN:', error);
+    console.error('RESPUESTA DEL SERVIDOR:', error.response?.data);
   } finally {
     guardandoVotacion.value = false;
   }

@@ -1,14 +1,14 @@
 
 import mongoose from 'mongoose';
-import fs from 'fs/promises';
-import path from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
+import crypto from 'crypto';
 
 import Mesa from '../models/Mesa.js';
 import Votacion from '../models/Votacion.js';
 import Usuario from '../models/Usuario.js';
 import MesaPermanente from '../models/MesaPermanente.js';
 
-const carpetaMesas = path.join(process.cwd(), 'uploads', 'mesas');
 
 const corregirNombreArchivo = (nombre) => {
     if (!nombre) return nombre;
@@ -16,20 +16,61 @@ const corregirNombreArchivo = (nombre) => {
     return Buffer.from(nombre, 'latin1').toString('utf8');
 };
 
-// Eliminar archivo físico.
-const eliminarArchivo = async (nombreArchivo) => {
-    if (!nombreArchivo) return;
+// --------------------------------------------------
+// GRIDFS: DOCUMENTOS PDF DE MESAS
+// --------------------------------------------------
 
-    const ruta = path.resolve(
-        carpetaMesas,
-        path.basename(nombreArchivo)
+const obtenerBucketMesas = () => {
+    if (!mongoose.connection.db) {
+        throw new Error('MongoDB todavía no está conectado');
+    }
+
+    return new mongoose.mongo.GridFSBucket(
+        mongoose.connection.db,
+        {
+            bucketName: 'documentosMesas'
+        }
+    );
+};
+
+// Guardar un PDF en GridFS.
+const guardarPDFEnGridFS = async (archivo) => {
+    const bucket = obtenerBucketMesas();
+
+    const nombreAlmacenado =
+        `${Date.now()}-${crypto.randomUUID()}.pdf`;
+
+    const uploadStream = bucket.openUploadStream(
+        nombreAlmacenado,
+        {
+            contentType: 'application/pdf'
+        }
     );
 
+    await pipeline(
+        Readable.from(archivo.buffer),
+        uploadStream
+    );
+
+    return {
+        archivoId: uploadStream.id,
+        nombreAlmacenado
+    };
+};
+
+// Eliminar un PDF de GridFS.
+const eliminarPDFDeGridFS = async (archivoId) => {
+    if (!archivoId) return;
+
+    const bucket = obtenerBucketMesas();
+
     try {
-        await fs.unlink(ruta);
+        await bucket.delete(
+            new mongoose.Types.ObjectId(archivoId)
+        );
     } catch (error) {
         if (error.code !== 'ENOENT') {
-            console.error('Error al eliminar archivo:', error);
+            console.error('Error al eliminar PDF de GridFS:', error);
         }
     }
 };
@@ -586,13 +627,7 @@ export const editarMesa = async (req, res) => {
 // 7. SUBIR PDF DE LA MESA
 // Solamente los docentes activos que integran la mesa pueden entregar el PDF.
 export const subirDocumento = async (req, res) => {
-    let archivoConservado = false;
-
-    const eliminarArchivoTemporal = async () => {
-        if (req.file?.path && !archivoConservado) {
-            await fs.unlink(req.file.path).catch(() => { });
-        }
-    };
+    let nuevoArchivoId = null;
 
     try {
         const { id } = req.params;
@@ -600,32 +635,23 @@ export const subirDocumento = async (req, res) => {
         const usuario = await Usuario.findById(req.user.id);
 
         if (!usuario || usuario.estado !== 'activo') {
-            await eliminarArchivoTemporal();
-
             return res.status(403).json({
                 mensaje: 'Usuario no autorizado'
             });
         }
 
-        // El administrador no puede entregar documentos.
         if (usuario.rol !== 'docente') {
-            await eliminarArchivoTemporal();
-
             return res.status(403).json({
                 mensaje: 'Solo los docentes pueden entregar documentos de mesa'
             });
         }
 
-        // Verificar que la mesa pertenezca a una votación
-        // de la misma institución del docente.
         const resultado = await obtenerMesaInstitucional(
             id,
             usuario
         );
 
         if (!resultado) {
-            await eliminarArchivoTemporal();
-
             return res.status(404).json({
                 mensaje: 'Mesa no encontrada'
             });
@@ -633,24 +659,18 @@ export const subirDocumento = async (req, res) => {
 
         const { mesa, votacion } = resultado;
 
-        // La entrega solamente está habilitada durante el trabajo de mesas.
         if (votacion.estado !== 'trabajo_mesas') {
-            await eliminarArchivoTemporal();
-
             return res.status(400).json({
                 mensaje: 'Solo se pueden entregar documentos durante el trabajo de mesas'
             });
         }
 
-        // Comprobar que el docente esté asignado a esta mesa.
         const esIntegrante = mesa.integrantes.some(
             integrante =>
                 integrante.toString() === usuario._id.toString()
         );
 
         if (!esIntegrante) {
-            await eliminarArchivoTemporal();
-
             return res.status(403).json({
                 mensaje: 'No perteneces a esta mesa'
             });
@@ -662,39 +682,36 @@ export const subirDocumento = async (req, res) => {
             });
         }
 
-        // Si el PDF está bloqueado, primero debe habilitarse
-        // una corrección desde la administración.
         if (mesa.pdfBloqueado) {
-            await eliminarArchivoTemporal();
-
             return res.status(409).json({
                 mensaje: 'La entrega está bloqueada. Un administrador debe habilitar una corrección'
             });
         }
 
-        const archivoAnterior = mesa.documentoPDF?.ubicacionArchivo;
+        // Guardar el archivo nuevo en MongoDB Atlas.
+        const archivoGuardado = await guardarPDFEnGridFS(req.file);
+
+        nuevoArchivoId = archivoGuardado.archivoId;
+
+        const archivoAnterior = mesa.documentoPDF;
 
         mesa.documentoPDF = {
             nombreOriginal: corregirNombreArchivo(req.file.originalname),
-            nombreAlmacenado: req.file.filename,
+            nombreAlmacenado: archivoGuardado.nombreAlmacenado,
+            archivoId: archivoGuardado.archivoId,
             archivoUrl: `/api/mesas/${mesa._id}/documento`,
-            ubicacionArchivo: req.file.filename,
             tipoArchivo: 'application/pdf',
             tamano: req.file.size,
             fechaSubida: new Date()
         };
 
-        // Después de entregar el PDF, queda bloqueado.
         mesa.pdfBloqueado = true;
 
         await mesa.save();
 
-        // El nuevo archivo ya quedó guardado correctamente.
-        archivoConservado = true;
-
-        // Eliminar el PDF anterior únicamente después de guardar el nuevo.
-        if (archivoAnterior) {
-            await eliminarArchivo(archivoAnterior);
+        // Eliminar el PDF anterior después de guardar correctamente el nuevo.
+        if (archivoAnterior?.archivoId) {
+            await eliminarPDFDeGridFS(archivoAnterior.archivoId);
         }
 
         return res.status(200).json({
@@ -703,7 +720,10 @@ export const subirDocumento = async (req, res) => {
         });
 
     } catch (error) {
-        await eliminarArchivoTemporal();
+        // Si falla el guardado de la mesa, limpiar el PDF recién subido.
+        if (nuevoArchivoId) {
+            await eliminarPDFDeGridFS(nuevoArchivoId);
+        }
 
         console.error('Error al subir documento:', error);
 
@@ -745,29 +765,49 @@ export const descargarDocumento = async (req, res) => {
             });
         }
 
-        const ruta = path.resolve(
-            carpetaMesas,
-            path.basename(mesa.documentoPDF.ubicacionArchivo)
+        const documento = mesa.documentoPDF;
+
+        if (!documento.archivoId) {
+            return res.status(404).json({
+                mensaje: 'No se encontró el archivo PDF'
+            });
+        }
+
+        const bucket = obtenerBucketMesas();
+
+        res.setHeader('Content-Type', 'application/pdf');
+
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename*=UTF-8''${encodeURIComponent(documento.nombreOriginal)}`
         );
 
-        return res.download(
-            ruta,
-            mesa.documentoPDF.nombreOriginal,
-            error => {
-                if (error && !res.headersSent) {
-                    res.status(404).json({
-                        mensaje: 'No se pudo encontrar el documento'
-                    });
-                }
-            }
+        const descarga = bucket.openDownloadStream(
+            documento.archivoId
         );
+
+        try {
+            await pipeline(descarga, res);
+        } catch (error) {
+            console.error('Error al transmitir PDF desde GridFS:', error);
+
+            if (!res.headersSent) {
+                return res.status(404).json({
+                    mensaje: 'No se pudo encontrar el documento'
+                });
+            }
+
+            res.destroy(error);
+        }
 
     } catch (error) {
         console.error('Error al descargar documento:', error);
 
-        return res.status(500).json({
-            mensaje: 'Error al descargar el documento'
-        });
+        if (!res.headersSent) {
+            return res.status(500).json({
+                mensaje: 'Error al descargar el documento'
+            });
+        }
     }
 };
 
@@ -879,14 +919,13 @@ export const eliminarMesa = async (req, res) => {
             });
         }
 
-        // Guardar la ubicación antes de eliminar el registro.
-        const archivoPDF = mesa.documentoPDF?.ubicacionArchivo;
+        // Guardar el identificador del archivo antes de eliminar la mesa.
+        const archivoId = mesa.documentoPDF?.archivoId;
 
         await Mesa.findByIdAndDelete(mesa._id);
 
-        // Eliminar el archivo físico después de eliminar el registro.
-        if (archivoPDF) {
-            await eliminarArchivo(archivoPDF);
+        if (archivoId) {
+            await eliminarPDFDeGridFS(archivoId);
         }
 
         return res.status(200).json({

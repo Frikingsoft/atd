@@ -11,6 +11,9 @@ import {
 
 import { useAuthStore } from '../stores/auth';
 
+let listener401Instalado = false;
+let listenerPermisosInstalado = false;
+
 export default defineRouter(() => {
   const createHistory = import.meta.env.QUASAR_SERVER
     ? createMemoryHistory
@@ -29,21 +32,183 @@ export default defineRouter(() => {
   Router.beforeEach(async (to) => {
     const authStore = useAuthStore();
 
-    // Validar la sesión al cargar o recargar la aplicación
+    // Instalar una sola vez el listener de sesiones rechazadas.
+    if (!listener401Instalado && !import.meta.env.SSR) {
+      listener401Instalado = true;
+
+      window.addEventListener('auth:unauthorized', () => {
+        authStore.logout();
+        Router.replace('/login');
+      });
+    }
+
+    if (
+      !listenerPermisosInstalado &&
+      !import.meta.env.SSR
+    ) {
+      listenerPermisosInstalado = true;
+
+      window.addEventListener(
+        'auth:permissions-changed',
+        async () => {
+          const authStore = useAuthStore();
+
+          try {
+            const perfilActualizado =
+              await authStore.actualizarPerfilVerificado();
+
+            if (!perfilActualizado) {
+              await Router.replace('/login');
+              return;
+            }
+
+            const rutaActual = Router.currentRoute.value.path;
+            const rol = authStore.usuario?.rol;
+
+            const esAdministracionGeneral =
+              rutaActual.startsWith('/administracion');
+
+            const esMesasPermanentes =
+              rutaActual.startsWith('/mesas-permanentes');
+
+            const esAdministracionVotaciones =
+              rutaActual.startsWith('/votaciones/administrar');
+
+            // Estas secciones son exclusivas de administradores.
+            if (
+              (esAdministracionGeneral || esMesasPermanentes) &&
+              rol !== 'admin'
+            ) {
+              await Router.replace('/');
+              return;
+            }
+
+            // La administración de votaciones admite:
+            // administradores globales y docentes de Mesas Permanentes.
+            if (esAdministracionVotaciones) {
+              if (rol === 'admin') return;
+
+              if (rol !== 'docente') {
+                await Router.replace('/');
+                return;
+              }
+
+              const { data } = await api.get(
+                '/mesas-permanentes/mis-instituciones'
+              );
+
+              const instituciones = Array.isArray(data)
+                ? data
+                : data?.instituciones || [];
+
+              // Si todavía pertenece a alguna Mesa Permanente,
+              // conserva el acceso a la sección.
+              if (instituciones.length > 0) {
+                return;
+              }
+
+              await Router.replace('/');
+            }
+
+          } catch (error) {
+            console.error(
+              'Error al comprobar los permisos actuales:',
+              error
+            );
+
+            // Si es un error de conexión, no cerramos la sesión.
+            // Tampoco expulsamos al usuario por un error temporal.
+            if (!error.response) {
+              return;
+            }
+
+            if (error.response.status === 401) {
+              authStore.logout();
+              await Router.replace('/login');
+            }
+          }
+        }
+      );
+    }
+
+    window.addEventListener('auth:permissions-changed', async () => {
+      const authStore = useAuthStore();
+
+      try {
+        const perfilActualizado =
+          await authStore.actualizarPerfilVerificado();
+
+        if (!perfilActualizado) {
+          Router.replace('/login');
+          return;
+        }
+
+        const rutaActual = Router.currentRoute.value;
+
+        const esAdministracionGeneral =
+          rutaActual.path.startsWith('/administracion');
+
+        const esMesasPermanentes =
+          rutaActual.path.startsWith('/mesas-permanentes');
+
+        const esAdministracionVotaciones =
+          rutaActual.path.startsWith('/votaciones/administrar');
+
+        const rol = authStore.usuario?.rol;
+
+        if (
+          (esAdministracionGeneral || esMesasPermanentes) &&
+          rol !== 'admin'
+        ) {
+          await Router.replace('/');
+          return;
+        }
+
+        if (esAdministracionVotaciones) {
+          if (rol === 'admin') return;
+
+          if (rol !== 'docente') {
+            await Router.replace('/');
+            return;
+          }
+
+          const { data } = await api.get(
+            '/mesas-permanentes/mis-instituciones'
+          );
+
+          const instituciones = Array.isArray(data)
+            ? data
+            : data?.instituciones || [];
+
+          if (!instituciones.length) {
+            await Router.replace('/');
+          }
+        }
+      } catch (error) {
+        console.error(
+          'Error al revalidar permisos:',
+          error
+        );
+
+        await Router.replace('/');
+      }
+    });
+
+    // Validar sesión al cargar o recargar la aplicación.
     let estaAutenticado = false;
 
     if (authStore.token) {
       const resultado = await authStore.validarSesion();
 
-      // Error de conexión: cancelar navegación sin borrar el token
       if (resultado === null) {
+        // Error de conexión: no destruir la sesión.
         return false;
       }
 
       estaAutenticado = resultado;
     }
 
-    // Rutas públicas
+    // Rutas públicas.
     const rutasPublicas = ['/', '/login', '/registro'];
 
     if (rutasPublicas.includes(to.path)) {
@@ -57,31 +222,60 @@ export default defineRouter(() => {
       return true;
     }
 
-    // Las demás rutas requieren autenticación
+    // Todas las demás rutas requieren autenticación.
     if (!estaAutenticado) {
       return '/login';
     }
 
-    // Administración general y Mesas Permanentes: solo administradores.
+    const esAdministracionGeneral =
+      to.path.startsWith('/administracion');
+
+    const esMesasPermanentes =
+      to.path.startsWith('/mesas-permanentes');
+
+    const esAdministracionVotaciones =
+      to.path.startsWith('/votaciones/administrar');
+
+    // Revalidar el perfil desde el servidor para las rutas
+    // cuyo acceso depende del rol o de pertenencias.
     if (
-      (
-        to.path.startsWith('/administracion') ||
-        to.path.startsWith('/mesas-permanentes')
-      ) &&
-      authStore.usuario?.rol !== 'admin'
+      esAdministracionGeneral ||
+      esMesasPermanentes ||
+      esAdministracionVotaciones
+    ) {
+      try {
+        const perfilActualizado =
+          await authStore.actualizarPerfilVerificado();
+
+        if (!perfilActualizado) {
+          return '/login';
+        }
+      } catch (error) {
+        // Si el servidor no responde, no concedemos acceso.
+        return false;
+      }
+    }
+
+    const rol = authStore.usuario?.rol;
+
+    // Administración general y Mesas Permanentes:
+    // exclusivamente administradores.
+    if (
+      (esAdministracionGeneral || esMesasPermanentes) &&
+      rol !== 'admin'
     ) {
       return '/';
     }
 
     // Administración de votaciones:
-    // - Administradores: acceso completo.
-    // - Docentes: solo si pertenecen a una Mesa Permanente.
-    if (to.path.startsWith('/votaciones/administrar')) {
-      if (authStore.usuario?.rol === 'admin') {
+    // administradores globales o docentes pertenecientes
+    // a una Mesa Permanente.
+    if (esAdministracionVotaciones) {
+      if (rol === 'admin') {
         return true;
       }
 
-      if (authStore.usuario?.rol !== 'docente') {
+      if (rol !== 'docente') {
         return '/';
       }
 
@@ -98,19 +292,12 @@ export default defineRouter(() => {
           return '/';
         }
       } catch (error) {
-        // Si no se puede verificar la pertenencia,
-        // se deniega el acceso por seguridad.
+        if (error.response?.status === 401) {
+          return '/login';
+        }
+
         return '/';
       }
-    }
-
-    // La pantalla de administración de votaciones admite docentes,
-    // pero sus permisos de creación se validan por separado.
-    if (
-      to.path.startsWith('/votaciones/administrar') &&
-      !['admin', 'docente'].includes(authStore.usuario?.rol)
-    ) {
-      return '/';
     }
 
     return true;

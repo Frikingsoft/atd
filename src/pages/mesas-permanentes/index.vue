@@ -170,12 +170,8 @@
                         </q-item>
                     </q-list>
 
-                    <div v-else-if="busquedaDocente.trim()" class="text-center text-grey-6 q-pa-lg">
-                        No se encontraron docentes disponibles.
-                    </div>
-
                     <div v-else class="text-center text-grey-6 q-pa-lg">
-                        Escribí para buscar docentes activos.
+                        No hay docentes activos disponibles para agregar.
                     </div>
                 </q-card-section>
 
@@ -183,6 +179,33 @@
                     <q-btn flat label="Cerrar" color="grey-7" v-close-popup />
                 </q-card-actions>
 
+            </q-card>
+        </q-dialog>
+
+        <!-- Diálogo de confirmación para quitar docente -->
+        <q-dialog v-model="dialogoQuitar" persistent>
+            <q-card style="width: 420px; max-width: 95vw">
+                <q-card-section>
+                    <div class="text-h6">Quitar docente</div>
+
+                    <div class="text-body2 text-grey-8 q-mt-sm">
+                        ¿Querés quitar a
+                        <strong>
+                            {{ docenteSeleccionado?.nombre }}
+                            {{ docenteSeleccionado?.apellido }}
+                        </strong>
+                        de la mesa
+                        <strong>{{ mesaParaQuitar?.titulo }}</strong>?
+                    </div>
+                </q-card-section>
+
+                <q-card-actions align="right" class="q-pa-md">
+                    <q-btn flat label="Cancelar" color="grey-7" v-close-popup />
+
+                    <q-btn unelevated label="Quitar" color="negative"
+                        :loading="operacionActual === `${mesaParaQuitar?._id}-${docenteSeleccionado?._id}`"
+                        @click="ejecutarQuitar" />
+                </q-card-actions>
             </q-card>
         </q-dialog>
 
@@ -202,6 +225,10 @@ const errorCarga = ref('');
 
 const dialogoAgregar = ref(false);
 const mesaSeleccionada = ref(null);
+
+const dialogoQuitar = ref(false);
+const mesaParaQuitar = ref(null);
+const docenteSeleccionado = ref(null);
 
 const busquedaDocente = ref('');
 const docentesDisponibles = ref([]);
@@ -254,20 +281,31 @@ async function cargarMesas() {
 }
 
 // Abrir búsqueda de docentes.
-function abrirDialogoAgregar(mesa) {
+// Abrir búsqueda de docentes.
+async function abrirDialogoAgregar(mesa) {
     mesaSeleccionada.value = mesa;
     docentesDisponibles.value = [];
     busquedaDocente.value = '';
+
     dialogoAgregar.value = true;
+
+    // Cargar automáticamente todos los docentes activos.
+    await buscarDocentes('');
 }
 
+// Identifica cada búsqueda para evitar que respuestas antiguas
+// sobrescriban los resultados de búsquedas más recientes.
+let numeroBusqueda = 0;
+
 // Buscar docentes activos.
-async function buscarDocentes() {
-    const texto = busquedaDocente.value.trim();
+async function buscarDocentes(texto = busquedaDocente.value) {
+    const busqueda = String(texto ?? '').trim();
+    const numeroActual = ++numeroBusqueda;
 
-    docentesDisponibles.value = [];
-
-    if (!texto || !mesaSeleccionada.value) return;
+    if (!mesaSeleccionada.value) {
+        docentesDisponibles.value = [];
+        return;
+    }
 
     buscandoDocentes.value = true;
 
@@ -276,25 +314,43 @@ async function buscarDocentes() {
             '/usuarios/docentes-activos',
             {
                 params: {
-                    busqueda: texto
+                    busqueda
                 }
             }
         );
 
+        // Ignorar respuestas de búsquedas anteriores.
+        if (
+            numeroActual !== numeroBusqueda ||
+            !mesaSeleccionada.value
+        ) {
+            return;
+        }
+
         const integrantesActuales = new Set(
-            mesaSeleccionada.value.integrantes.map(
-                docente => docente._id
+            (mesaSeleccionada.value.integrantes || []).map(
+                docente => String(
+                    typeof docente === 'object'
+                        ? docente._id
+                        : docente
+                )
             )
         );
 
-        docentesDisponibles.value = (
-            respuesta.data.docentes || []
-        ).filter(
-            docente => !integrantesActuales.has(docente._id)
+        const docentes = Array.isArray(respuesta.data)
+            ? respuesta.data
+            : respuesta.data?.docentes || [];
+
+        docentesDisponibles.value = docentes.filter(
+            docente => !integrantesActuales.has(String(docente._id))
         );
 
     } catch (error) {
+        if (numeroActual !== numeroBusqueda) return;
+
         console.error('Error al buscar docentes:', error);
+
+        docentesDisponibles.value = [];
 
         mostrarMensaje(
             error.response?.data?.mensaje ||
@@ -303,7 +359,9 @@ async function buscarDocentes() {
         );
 
     } finally {
-        buscandoDocentes.value = false;
+        if (numeroActual === numeroBusqueda) {
+            buscandoDocentes.value = false;
+        }
     }
 }
 
@@ -343,23 +401,26 @@ async function agregarDocente(docente) {
     }
 }
 
-// Confirmar eliminación.
+// Abrir confirmación para quitar docente.
 function confirmarQuitar(mesa, docente) {
-    $q.dialog({
-        title: 'Quitar docente',
-        message: `¿Querés quitar a ${docente.nombre} ${docente.apellido} de la mesa ${mesa.titulo}?`,
-        cancel: {
-            flat: true,
-            label: 'Cancelar'
-        },
-        ok: {
-            color: 'negative',
-            label: 'Quitar'
-        },
-        persistent: true
-    }).onOk(() => {
-        quitarDocente(mesa, docente);
-    });
+    mesaParaQuitar.value = mesa;
+    docenteSeleccionado.value = docente;
+    dialogoQuitar.value = true;
+}
+
+// Ejecutar eliminación después de confirmar.
+async function ejecutarQuitar() {
+    if (!mesaParaQuitar.value || !docenteSeleccionado.value) return;
+
+    const mesa = mesaParaQuitar.value;
+    const docente = docenteSeleccionado.value;
+
+    dialogoQuitar.value = false;
+
+    await quitarDocente(mesa, docente);
+
+    mesaParaQuitar.value = null;
+    docenteSeleccionado.value = null;
 }
 
 // Quitar docente.
@@ -401,9 +462,13 @@ function actualizarMesa(mesaActualizada) {
 }
 
 function limpiarBusqueda() {
+    // Invalida cualquier búsqueda que todavía esté en curso.
+    numeroBusqueda++;
+
     mesaSeleccionada.value = null;
     busquedaDocente.value = '';
     docentesDisponibles.value = [];
+    buscandoDocentes.value = false;
 }
 
 cargarMesas();
