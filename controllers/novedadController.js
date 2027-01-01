@@ -64,9 +64,21 @@ export const listarNovedades = async (req, res) => {
       ? {}
       : { publicada: true };
 
-    const novedades = await Novedad.find(filtros)
+    let consulta = Novedad.find(filtros)
       .populate('creadoPorFK', 'nombre apellido')
       .sort({ createdAt: -1 });
+
+    // El límite es opcional para no afectar otras pantallas.
+    if (req.query.limite !== undefined) {
+      const limite = Math.min(
+        Math.max(parseInt(req.query.limite, 10) || 5, 1),
+        20
+      );
+
+      consulta = consulta.limit(limite);
+    }
+
+    const novedades = await consulta;
 
     return res.status(200).json({
       total: novedades.length,

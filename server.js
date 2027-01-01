@@ -17,16 +17,58 @@ import mesaPermanenteRoutes from './routes/mesaPermanenteRoutes.js';
 import {
     inicializarMesasPermanentes
 } from './controllers/mesaPermanenteController.js';
+import {
+    iniciarLimpiezaAutomaticaEventos
+} from './src/services/limpiezaEventos.js';
 
 dotenv.config();
 
 const app = express();
 
-// Middlewares globales
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(helmet())
+// -----------------------------------------
+// CONFIGURACIÓN DE SEGURIDAD
+// -----------------------------------------
+
+app.disable('x-powered-by');
+
+app.use(helmet());
+
+// CORS: temporalmente configurable mediante variables de entorno.
+const origenesPermitidos = (
+    process.env.FRONTEND_URL || ''
+)
+    .split(',')
+    .map(origen => origen.trim())
+    .filter(Boolean);
+
+app.use(cors({
+    origin: (origin, callback) => {
+        // Permite herramientas sin Origin, como algunos clientes de API.
+        if (!origin) {
+            return callback(null, true);
+        }
+
+        if (origenesPermitidos.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error('Origen no permitido por CORS'));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: false
+}));
+
+// Límites para cuerpos JSON y formularios.
+app.use(express.json({
+    limit: '32kb'
+}));
+
+app.use(express.urlencoded({
+    extended: false,
+    limit: '16kb'
+}));
+
 // Ruta principal
 app.get('/', (req, res) => {
     res.json({
@@ -52,6 +94,7 @@ const startServer = async () => {
         await connectDB();
 
         await inicializarMesasPermanentes();
+        iniciarLimpiezaAutomaticaEventos();
 
         const PORT = process.env.PORT || 3000;
 
@@ -60,7 +103,11 @@ const startServer = async () => {
         });
 
     } catch (error) {
-        console.error('Error al iniciar servidor:', error);
+        console.error(
+            'Error al iniciar servidor:',
+            error?.name || 'Error desconocido'
+        );
+
         process.exit(1);
     }
 };

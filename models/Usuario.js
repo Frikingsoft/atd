@@ -1,5 +1,9 @@
 
 import mongoose from 'mongoose';
+import {
+    DEPARTAMENTOS_URUGUAY,
+    validarCedulaUruguaya
+} from '../utils/validacionesUruguay.js';
 
 const usuarioSchema = new mongoose.Schema({
     nombre: {
@@ -27,7 +31,12 @@ const usuarioSchema = new mongoose.Schema({
     cedula: {
         type: String,
         required: true,
-        unique: true
+        unique: true,
+        trim: false,
+        validate: {
+            validator: validarCedulaUruguaya,
+            message: 'La cédula debe contener 8 dígitos numéricos y tener un dígito verificador válido.'
+        }
     },
     rol: {
         type: String,
@@ -38,7 +47,9 @@ const usuarioSchema = new mongoose.Schema({
         type: String
     },
     departamento: {
-        type: String
+        type: String,
+        enum: DEPARTAMENTOS_URUGUAY,
+        default: undefined
     },
     estado: {
         type: String,

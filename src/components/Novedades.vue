@@ -136,7 +136,7 @@ async function cargarNovedades() {
   error.value = false;
 
   try {
-    const { data } = await api.get('/novedades');
+    const { data } = await api.get('/novedades?limite=5');
 
     novedades.value = data.novedades || [];
 

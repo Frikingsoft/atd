@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const eventoSchema = new mongoose.Schema({
@@ -17,11 +16,6 @@ const eventoSchema = new mongoose.Schema({
     fecha: {
         type: Date,
         required: true
-    },
-
-    fechaFin: {
-        type: Date,
-        default: null
     },
 
     lugar: {
@@ -54,7 +48,6 @@ const eventoSchema = new mongoose.Schema({
         default: ''
     },
 
-    // Relación con la votación, cuando el evento corresponde a una.
     votacionFK: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Votacion',
@@ -74,7 +67,6 @@ const eventoSchema = new mongoose.Schema({
 eventoSchema.index({ fecha: 1 });
 eventoSchema.index({ subsistema: 1, fecha: 1 });
 
-// Una votación no puede tener más de un evento asociado.
 eventoSchema.index(
     { votacionFK: 1 },
     {

@@ -33,7 +33,6 @@ export const crearEvento = async (req, res) => {
       titulo,
       descripcion,
       fecha,
-      fechaFin,
       lugar,
       modalidad,
       tipo,
@@ -47,11 +46,10 @@ export const crearEvento = async (req, res) => {
     }
 
     const fechaInicioDate = new Date(fecha);
-    const fechaFinDate = fechaFin ? new Date(fechaFin) : null;
 
     if (isNaN(fechaInicioDate.getTime())) {
       return res.status(400).json({
-        mensaje: 'La fecha de inicio no es válida'
+        mensaje: 'La fecha del evento no es válida'
       });
     }
 
@@ -71,7 +69,6 @@ export const crearEvento = async (req, res) => {
       titulo,
       descripcion,
       fecha: fechaInicioDate,
-      fechaFin: fechaFinDate,
       lugar,
       modalidad,
       tipo,
@@ -103,12 +100,7 @@ export const listarEventos = async (req, res) => {
     if (modalidad) filtros.modalidad = modalidad;
     if (subsistema) filtros.subsistema = subsistema;
 
-    const eventos = await Evento.find({
-      $and: [
-        filtros,
-        filtroEventosVisibles()
-      ]
-    })
+    const eventos = await Evento.find(filtros)
       .populate('creadoPorFK', 'nombre apellido')
       .populate('votacionFK', 'titulo descripcion estado institucion')
       .sort({ fecha: 1 });
@@ -138,15 +130,7 @@ export const obtenerProximosEventos = async (req, res) => {
     const ahora = new Date();
 
     const eventos = await Evento.find({
-      $and: [
-        {
-          $or: [
-            { fecha: { $gte: ahora } },
-            { fechaFin: { $gt: ahora } }
-          ]
-        },
-        filtroEventosVisibles()
-      ]
+      fecha: { $gte: ahora }
     })
       .populate('creadoPorFK', 'nombre apellido')
       .populate('votacionFK', 'titulo descripcion estado institucion')
@@ -233,21 +217,10 @@ export const editarEvento = async (req, res) => {
       }
     }
 
-    if (req.body.fechaFin !== undefined && req.body.fechaFin !== null && req.body.fechaFin !== '') {
-      const fechaFinNueva = new Date(req.body.fechaFin);
-
-      if (isNaN(fechaFinNueva.getTime())) {
-        return res.status(400).json({
-          mensaje: 'La fecha de finalización no es válida'
-        });
-      }
-    }
-
     const camposPermitidos = [
       'titulo',
       'descripcion',
       'fecha',
-      'fechaFin',
       'lugar',
       'modalidad',
       'tipo',
@@ -259,15 +232,6 @@ export const editarEvento = async (req, res) => {
         evento[campo] = req.body[campo];
       }
     });
-
-    if (
-      evento.fechaFin &&
-      evento.fechaFin < evento.fecha
-    ) {
-      return res.status(400).json({
-        mensaje: 'La fecha de finalización no puede ser anterior a la fecha de inicio'
-      });
-    }
 
     await evento.save();
 

@@ -30,7 +30,11 @@
         </q-input>
 
         <q-input v-model="cedula" label="Cédula de identidad" outlined bg-color="blue-1" color="primary"
-          class="input-custom" :rules="[(val) => !!val?.trim() || 'La cédula es obligatoria']">
+          class="input-custom" maxlength="8" inputmode="numeric" mask="########" :rules="[
+            (val) => !!val || 'La cédula es obligatoria',
+            (val) => /^\d{8}$/.test(val) || 'Debe contener exactamente 8 números',
+            (val) => validarCedulaUruguaya(val) || 'El dígito verificador no es válido'
+          ]">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="badge" color="white" size="20px" />
@@ -59,14 +63,16 @@
           </template>
         </q-input>
 
-        <q-input v-model="departamento" label="Departamento" outlined bg-color="blue-1" color="primary"
-          class="input-custom">
+        <q-select v-model="departamento" label="Departamento" outlined bg-color="blue-1" color="primary"
+          class="input-custom" :options="departamentosUruguay" emit-value map-options clearable :rules="[
+            (val) => !!val || 'Debes seleccionar un departamento'
+          ]">
           <template v-slot:prepend>
             <div class="icono-input flex flex-center">
               <q-icon name="location_on" color="white" size="20px" />
             </div>
           </template>
-        </q-input>
+        </q-select>
 
         <q-input v-model="password" label="Contraseña" :type="isPwd ? 'password' : 'text'" outlined bg-color="blue-1"
           color="primary" class="input-custom" :rules="reglasPassword">
@@ -122,6 +128,7 @@
 </template>
 
 <script setup>
+
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
@@ -145,6 +152,50 @@ const cargando = ref(false);
 const errorRegistro = ref("");
 const registroExitoso = ref("");
 
+const departamentosUruguay = [
+  "Artigas",
+  "Canelones",
+  "Cerro Largo",
+  "Colonia",
+  "Durazno",
+  "Flores",
+  "Florida",
+  "Lavalleja",
+  "Maldonado",
+  "Montevideo",
+  "Paysandú",
+  "Río Negro",
+  "Rivera",
+  "Rocha",
+  "Salto",
+  "San José",
+  "Soriano",
+  "Tacuarembó",
+  "Treinta y Tres"
+];
+
+// Validación de cédula uruguaya
+const validarCedulaUruguaya = (cedula) => {
+  if (
+    typeof cedula !== "string" ||
+    !/^\d{8}$/.test(cedula)
+  ) {
+    return false;
+  }
+
+  const pesos = [2, 9, 8, 7, 6, 3, 4];
+
+  const suma = pesos.reduce(
+    (total, peso, index) =>
+      total + Number(cedula[index]) * peso,
+    0
+  );
+
+  const digitoVerificador = (10 - (suma % 10)) % 10;
+
+  return Number(cedula[7]) === digitoVerificador;
+};
+
 const reglasPassword = [
   (val) => !!val || "La contraseña es obligatoria",
   (val) => val.length >= 8 || "Debe tener al menos 8 caracteres",
@@ -158,6 +209,17 @@ const onSubmit = async () => {
   errorRegistro.value = "";
   registroExitoso.value = "";
 
+  if (!validarCedulaUruguaya(cedula.value)) {
+    errorRegistro.value =
+      "La cédula debe contener 8 números y tener un dígito verificador válido.";
+    return;
+  }
+
+  if (!departamentosUruguay.includes(departamento.value)) {
+    errorRegistro.value = "Debes seleccionar un departamento válido.";
+    return;
+  }
+
   if (password.value !== confirmPassword.value) {
     errorRegistro.value = "Las contraseñas no coinciden";
     return;
@@ -169,11 +231,11 @@ const onSubmit = async () => {
     const respuesta = await authStore.register({
       nombre: nombre.value.trim(),
       apellido: apellido.value.trim(),
-      cedula: cedula.value.trim(),
+      cedula: cedula.value,
       email: email.value.trim(),
       password: password.value,
       institucion: institucion.value.trim(),
-      departamento: departamento.value.trim(),
+      departamento: departamento.value,
     });
 
     registroExitoso.value =
@@ -192,6 +254,7 @@ const onSubmit = async () => {
     setTimeout(() => {
       router.push("/login");
     }, 3000);
+
   } catch (error) {
     errorRegistro.value =
       error.response?.data?.mensaje ||
@@ -200,6 +263,7 @@ const onSubmit = async () => {
     cargando.value = false;
   }
 };
+
 </script>
 
 <style scoped>

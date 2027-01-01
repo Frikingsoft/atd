@@ -4,14 +4,62 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendVerificationEmail } from './validar_correo.js';
 
+import {
+    DEPARTAMENTOS_URUGUAY,
+    validarCedulaUruguaya
+} from '../utils/validacionesUruguay.js';
+
+const LIMITES = {
+    nombre: 80,
+    apellido: 80,
+    email: 254,
+    institucion: 150,
+    passwordBytes: 72
+};
+
+const esTexto = (valor) =>
+    typeof valor === 'string';
+
+const validarTextoObligatorio = (valor, maximo) =>
+    esTexto(valor) &&
+    valor.trim().length > 0 &&
+    [...valor.trim()].length <= maximo;
+
+const validarEmail = (email) =>
+    esTexto(email) &&
+    email.length <= LIMITES.email &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+const validarLongitudPassword = (password) =>
+    esTexto(password) &&
+    [...password].length >= 8 &&
+    Buffer.byteLength(password, 'utf8') <= LIMITES.passwordBytes;
+
+
 // ---------- Helpers ----------
+
 const generarToken = (usuario) => {
+    const secret = process.env.JWT_SECRET;
+
+    if (
+        typeof secret !== 'string' ||
+        Buffer.byteLength(secret, 'utf8') < 32
+    ) {
+        throw new Error('JWT_SECRET ausente o demasiado corto.');
+    }
+
+    const expiresIn = process.env.JWT_EXPIRES_IN || '1d';
+
     return jwt.sign(
-        { id: usuario._id, rol: usuario.rol },
-        process.env.JWT_SECRET,
-        { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
+        { id: usuario._id.toString() },
+        secret,
+        {
+            expiresIn,
+            algorithm: 'HS256'
+        }
     );
 };
+
 
 const generateVerificationToken = () => {
     const token = crypto.randomBytes(32).toString('hex');
@@ -40,6 +88,7 @@ export const register = async (req, res) => {
         // VALIDACIÓN DE TIPOS Y CAMPOS OBLIGATORIOS
         // -----------------------------------------
 
+
         const campos = {
             nombre,
             apellido,
@@ -49,7 +98,7 @@ export const register = async (req, res) => {
         };
 
         const camposFaltantes = Object.entries(campos)
-            .filter(([campo, valor]) =>
+            .filter(([, valor]) =>
                 typeof valor !== 'string' || !valor.trim()
             )
             .map(([campo]) => campo);
@@ -61,32 +110,83 @@ export const register = async (req, res) => {
             });
         }
 
+        if (!validarTextoObligatorio(nombre, LIMITES.nombre)) {
+            return res.status(400).json({
+                mensaje: 'El nombre es obligatorio y no puede superar los 80 caracteres.'
+            });
+        }
+
+        if (!validarTextoObligatorio(apellido, LIMITES.apellido)) {
+            return res.status(400).json({
+                mensaje: 'El apellido es obligatorio y no puede superar los 80 caracteres.'
+            });
+        }
+
+        if (!validarEmail(email.trim())) {
+            return res.status(400).json({
+                mensaje: 'El correo electrónico no es válido o supera los 254 caracteres.'
+            });
+        }
+
+        if (!validarLongitudPassword(password)) {
+            return res.status(400).json({
+                mensaje: 'La contraseña debe tener al menos 8 caracteres y no superar los 72 bytes.'
+            });
+        }
+
+        if (
+            institucion !== undefined &&
+            institucion !== null &&
+            (
+                typeof institucion !== 'string' ||
+                institucion.length > LIMITES.institucion
+            )
+        ) {
+            return res.status(400).json({
+                mensaje: 'La institución debe ser un texto de hasta 150 caracteres.'
+            });
+        }
+
+
         const nombreLimpio = nombre.trim();
         const apellidoLimpio = apellido.trim();
         const emailLimpio = email.trim().toLowerCase();
-        const cedulaLimpia = cedula.trim();
+        const cedulaLimpia = cedula;
 
         // -----------------------------------------
-        // VALIDACIÓN DE FORMATO
+        // VALIDACIÓN DE CÉDULA URUGUAYA
         // -----------------------------------------
 
-        const formatoEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!formatoEmail.test(emailLimpio)) {
+        if (!validarCedulaUruguaya(cedulaLimpia)) {
             return res.status(400).json({
-                mensaje: 'El formato del correo electrónico no es válido'
+                mensaje: 'La cédula debe contener 8 dígitos numéricos y tener un dígito verificador válido.'
             });
+        }
+
+        // -----------------------------------------
+        // VALIDACIÓN DE DEPARTAMENTO
+        // -----------------------------------------
+
+        if (departamento !== undefined && departamento !== null) {
+            if (
+                typeof departamento !== 'string' ||
+                (
+                    departamento.trim() !== '' &&
+                    !DEPARTAMENTOS_URUGUAY.includes(departamento.trim())
+                )
+            ) {
+                return res.status(400).json({
+                    mensaje: 'El departamento seleccionado no es válido.'
+                });
+            }
         }
 
         // -----------------------------------------
         // VALIDACIÓN DE CONTRASEÑA
         // -----------------------------------------
 
+
         const requisitosPassword = [
-            {
-                valido: [...password].length >= 8,
-                mensaje: 'Debe tener al menos 8 caracteres'
-            },
             {
                 valido: /[A-Z]/.test(password),
                 mensaje: 'Debe incluir al menos una letra mayúscula'
@@ -115,6 +215,7 @@ export const register = async (req, res) => {
                 errores: requisitosIncumplidos
             });
         }
+
 
         // -----------------------------------------
         // COMPROBAR USUARIO EXISTENTE
@@ -161,9 +262,10 @@ export const register = async (req, res) => {
             institucion: typeof institucion === 'string'
                 ? institucion.trim()
                 : '',
-            departamento: typeof departamento === 'string'
+            departamento: typeof departamento === 'string' &&
+                departamento.trim() !== ''
                 ? departamento.trim()
-                : '',
+                : undefined,
             rol: 'docente',
             estado: 'pendiente',
             emailVerificationToken: hashed,
@@ -183,10 +285,7 @@ export const register = async (req, res) => {
                 token
             });
         } catch (mailError) {
-            console.error(
-                'Error enviando email de verificación:',
-                mailError
-            );
+            console.error('Error enviando email de verificación:', mailError?.name || 'Error desconocido');
         }
 
         return res.status(201).json({
@@ -202,9 +301,12 @@ export const register = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error al registrar usuario:', error);
+        console.error(
+            'Error al registrar usuario:',
+            error?.name || 'Error desconocido',
+            error?.code || ''
+        );
 
-        // Protección ante registros simultáneos con el mismo email o cédula.
         if (error.code === 11000) {
             return res.status(409).json({
                 mensaje: 'El correo electrónico o la cédula ya están registrados'
@@ -224,7 +326,10 @@ export const verifyEmail = async (req, res) => {
     try {
         const { token } = req.query;
 
-        if (!token || typeof token !== 'string') {
+        if (
+            typeof token !== 'string' ||
+            !/^[a-fA-F0-9]{64}$/.test(token)
+        ) {
             return res.status(400).json({ mensaje: 'Token inválido' });
         }
 
@@ -241,15 +346,16 @@ export const verifyEmail = async (req, res) => {
             });
         }
 
-        if (usuario.estado === 'activo') {
-            return res.status(200).json({
-                mensaje: 'La cuenta ya estaba verificada'
+        if (usuario.estado !== 'pendiente') {
+            return res.status(403).json({
+                mensaje: 'Esta cuenta no puede activarse mediante este enlace.'
             });
         }
 
         usuario.estado = 'activo';
         usuario.emailVerificationToken = null;
         usuario.emailVerificationExpires = null;
+
         await usuario.save();
 
         return res.status(200).json({
@@ -257,8 +363,11 @@ export const verifyEmail = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(error);
-        return res.status(500).json({ mensaje: 'Error al verificar el correo' });
+        console.error(
+            'Error interno:',
+            error?.name || 'Error desconocido',
+            error?.code || ''
+        ); return res.status(500).json({ mensaje: 'Error al verificar el correo' });
     }
 };
 
@@ -266,10 +375,12 @@ export const verifyEmail = async (req, res) => {
 // POST /api/auth/reenviar-verificacion  { email }
 export const resendVerification = async (req, res) => {
     try {
-        const { email } = req.body;
+        const { email } = req.body || {};
 
-        if (!email) {
-            return res.status(400).json({ mensaje: 'Email obligatorio' });
+        if (!validarEmail(typeof email === 'string' ? email.trim() : email)) {
+            return res.status(400).json({
+                mensaje: 'Debés proporcionar un correo electrónico válido.'
+            });
         }
 
         const generic = {
@@ -284,11 +395,21 @@ export const resendVerification = async (req, res) => {
             return res.status(200).json(generic);
         }
 
+
         const { token, hashed } = generateVerificationToken();
-        const horas = Number(process.env.EMAIL_VERIFICATION_EXPIRES_HOURS) || 24;
+
+        const horas =
+            Number(process.env.EMAIL_VERIFICATION_EXPIRES_HOURS) || 24;
+
+        // Conservar el token anterior por si falla el envío.
+        const tokenAnterior = usuario.emailVerificationToken;
+        const expiracionAnterior = usuario.emailVerificationExpires;
 
         usuario.emailVerificationToken = hashed;
-        usuario.emailVerificationExpires = new Date(Date.now() + horas * 60 * 60 * 1000);
+        usuario.emailVerificationExpires = new Date(
+            Date.now() + horas * 60 * 60 * 1000
+        );
+
         await usuario.save();
 
         try {
@@ -298,13 +419,33 @@ export const resendVerification = async (req, res) => {
                 token
             });
         } catch (mailError) {
-            console.error('Error reenviando email:', mailError);
+            console.error(
+                'Error enviando email de verificación:',
+                mailError?.name || 'Error desconocido'
+            );
+
+            // Restaurar el enlace anterior.
+            usuario.emailVerificationToken = tokenAnterior;
+            usuario.emailVerificationExpires = expiracionAnterior;
+
+            try {
+                await usuario.save();
+            } catch (restoreError) {
+                console.error(
+                    'Error restaurando token de verificación:',
+                    restoreError?.name || 'Error desconocido'
+                );
+            }
         }
 
         return res.status(200).json(generic);
 
     } catch (error) {
-        console.error(error);
+        console.error(
+            'Error interno:',
+            error?.name || 'Error desconocido',
+            error?.code || ''
+        );
         return res.status(500).json({ mensaje: 'Error al reenviar la verificación' });
     }
 };
@@ -312,11 +453,16 @@ export const resendVerification = async (req, res) => {
 // ---------- LOGIN ----------
 export const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
 
-        if (!email || !password) {
+        if (
+            !validarEmail(typeof email === 'string' ? email.trim() : email) ||
+            typeof password !== 'string' ||
+            password.length === 0 ||
+            Buffer.byteLength(password, 'utf8') > LIMITES.passwordBytes
+        ) {
             return res.status(400).json({
-                mensaje: 'Email y contraseña son obligatorios'
+                mensaje: 'Email o contraseña inválidos.'
             });
         }
 
@@ -371,16 +517,18 @@ export const login = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(error);
+        console.error(
+            'Error interno:',
+            error?.name || 'Error desconocido',
+            error?.code || ''
+        );
         return res.status(500).json({ mensaje: 'Error al iniciar sesión' });
     }
 };
 
 // ---------- PERFIL ----------
-export const profile = async (req, res) => {
-    try {
-        return res.status(200).json({ usuario: req.user });
-    } catch (error) {
-        return res.status(500).json({ mensaje: 'Error al obtener el perfil' });
-    }
+export const profile = (req, res) => {
+    return res.status(200).json({
+        usuario: req.user
+    });
 };
